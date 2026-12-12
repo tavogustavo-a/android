@@ -1,0 +1,181 @@
+{% extends "base.html" %}
+{% block title %}{% if editing %}Editar {{ form.name }}{% else %}Nuevo entorno{% endif %}{% endblock %}
+{% block kicker %}Configuración{% endblock %}
+{% block heading %}{% if editing %}Editar {{ form.name }}{% else %}Nuevo entorno{% endif %}{% endblock %}
+{% block content %}
+{% if errors %}
+<div class="banner banner-error" role="alert">
+  <ul>{% for error in errors %}<li>{{ error }}</li>{% endfor %}</ul>
+</div>
+{% endif %}
+{% if capacity_warning %}<p class="banner banner-warn">{{ capacity_warning }}</p>{% endif %}
+<form class="card form" method="post" action="{{ action }}">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  {% if editing %}
+  <input type="hidden" name="folder_id" value="{{ form.folder_id or '' }}">
+  {% endif %}
+  <div class="grid">
+    <label class="span-2">Nombre
+      {% if editing %}
+      <input id="nombre-entorno" name="nombre_visible" value="{{ form.name }}" disabled>
+      {% else %}
+      <input name="name" value="{{ form.name }}" required maxlength="32" autocapitalize="none" spellcheck="false" pattern="[A-Za-z][A-Za-z0-9-]{1,30}[A-Za-z0-9]">
+      {% endif %}
+      <span class="help">Minúsculas, números y guiones. Pasa a ser el nombre del contenedor.</span>
+    </label>
+    {% if not editing %}
+    <label class="span-2">Carpeta
+      <select name="folder_id" aria-label="carpeta">
+        {% for folder in folders %}
+        <option value="{{ folder.id }}" {% if form.folder_id|string == folder.id|string %}selected{% endif %}>{{ folder.name }}</option>
+        {% endfor %}
+      </select>
+      <span class="help">Si no eliges otra, el dispositivo queda en otros.</span>
+    </label>
+    {% endif %}
+    <label class="span-2">Límite del equipo
+      <select name="board_id" data-board-choice>
+        <option value="" {% if not form.board_id %}selected{% endif %}>Sin límite</option>
+        {% for board in boards %}
+        <option value="{{ board.id }}" {% if form.board_id|string == board.id|string %}selected{% endif %}>{{ board.name }} · {{ board.free_mb }} MB libres · {{ board.instance_count }} dispositivos</option>
+        {% endfor %}
+        <option value="nueva">Crear un límite</option>
+      </select>
+      <span class="help">Opcional. Reparte una memoria y una CPU entre los dispositivos que lo usen. Al encender, el servidor también frena si ya no queda cupo.</span>
+    </label>
+    <div id="board-new" class="span-2 board-new" hidden>
+      <div class="grid">
+        <label>Nombre del límite
+          <input name="board_name" maxlength="40" placeholder="servidor" autocomplete="off">
+        </label>
+        <label>Memoria del equipo (MB)
+          <input name="board_memory_mb" type="number" min="1024" max="262144" step="512" value="8192">
+        </label>
+        <label>CPU del equipo
+          <input name="board_cpu" type="number" min="1" max="128" step="0.5" value="4">
+        </label>
+      </div>
+    </div>
+    <label class="span-2">Imagen
+      <select name="image">
+        {% for value, label in images %}
+        <option value="{{ value }}" {% if form.image == value %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+      <span class="help">Solo las tres versiones más recientes, en 64 bits: Android 16, 15 y 14.</span>
+    </label>
+    <label>Memoria (MB)
+      <input name="memory_mb" type="number" min="1024" max="6144" step="128" value="{{ form.memory_mb }}" required>
+      <span class="help">1536 MB es el punto de partida. Cincuenta entornos a este tamaño piden más de 64 GB; la escala se decide midiendo.</span>
+    </label>
+    <label>CPU
+      <input name="cpu" type="number" min="0.5" max="4" step="0.5" value="{{ form.cpu }}" required>
+    </label>
+    <label>Ancho
+      <input name="width" type="number" min="480" max="1080" step="1" value="{{ form.width }}" required>
+    </label>
+    <label>Alto
+      <input name="height" type="number" min="800" max="1920" step="1" value="{{ form.height }}" required>
+    </label>
+    <label>DPI
+      <input name="dpi" type="number" min="160" max="480" step="1" value="{{ form.dpi }}" required>
+    </label>
+    <label>Cuadros por segundo
+      <input name="fps" type="number" min="10" max="30" step="1" value="{{ form.fps }}" required>
+      <span class="help">Con gráficos por software, 15 es el valor de partida.</span>
+    </label>
+    <label class="check span-2">
+      <input type="checkbox" name="use_memfd" value="si" {% if form.use_memfd == "si" %}checked{% endif %}>
+      Usar memfd en lugar de ashmem. Conviene en kernels actuales.
+    </label>
+    <label class="span-2">Descripción
+      <textarea name="description" maxlength="200">{{ form.description }}</textarea>
+    </label>
+    <p class="help span-2">Gráficos: software (guest). En un VPS sin GPU dedicada es el modo adecuado. ADB no se publica en el host.</p>
+  </div>
+  <h2 class="form-section">Identidad del dispositivo</h2>
+  <div class="span-2 identity-toolbar">
+    <label class="btn btn-ghost">Importar JSON al formulario
+      <input type="file" accept="application/json,.json" data-profile-file hidden>
+    </label>
+    {% if profiles %}
+    <a class="btn btn-ghost" href="/perfiles">Plantillas guardadas</a>
+    {% endif %}
+  </div>
+  <p class="help">Si no escribes nada y dejas la casilla marcada, al guardar se elige un teléfono conocido al azar y se completan marca, modelo, serie, MAC e IMEI con el formato de esa marca. Se aplican al reiniciar el contenedor.</p>
+  <div class="grid">
+    <label class="span-2">Perfil rápido
+      <select id="identity-preset" name="identity_preset" aria-label="perfil de dispositivo">
+        {% for preset in identity_presets %}
+        <option value="{{ preset.id }}"
+          data-brand="{{ preset.get('brand', '') }}"
+          data-manufacturer="{{ preset.get('manufacturer', '') }}"
+          data-model="{{ preset.get('model', '') }}"
+          data-product="{{ preset.get('product_name', '') }}"
+          data-device="{{ preset.get('device', '') }}"
+          {% if form.identity_preset == preset.id %}selected{% endif %}>{{ preset.label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <div class="span-2 identity-toolbar">
+      <button class="btn btn-ghost" type="button" id="identity-generate">Generar identificadores únicos</button>
+      <label class="check inline">
+        <input type="checkbox" name="identity_fill_unique" value="si" {% if form.identity_fill_unique == "si" %}checked{% endif %}>
+        Completar los vacíos al guardar
+      </label>
+    </div>
+    <label>Marca
+      <input name="identity_brand" value="{{ form.identity_brand }}" maxlength="80" autocomplete="off">
+    </label>
+    <label>Fabricante
+      <input name="identity_manufacturer" value="{{ form.identity_manufacturer }}" maxlength="80" autocomplete="off">
+    </label>
+    <label>Modelo
+      <input name="identity_model" value="{{ form.identity_model }}" maxlength="80" autocomplete="off">
+    </label>
+    <label>Nombre de producto
+      <input name="identity_product_name" value="{{ form.identity_product_name }}" maxlength="80" autocomplete="off">
+    </label>
+    <label>Dispositivo (slug)
+      <input name="identity_device" value="{{ form.identity_device }}" maxlength="80" autocomplete="off">
+    </label>
+    <label>Número de serie
+      <input name="identity_serial" value="{{ form.identity_serial }}" maxlength="64" autocomplete="off">
+    </label>
+    <label>MAC Wi‑Fi
+      <input name="identity_wifi_mac" value="{{ form.identity_wifi_mac }}" maxlength="17" placeholder="AA:BB:CC:DD:EE:FF" autocomplete="off">
+    </label>
+    <label>Android ID
+      <input name="identity_android_id" value="{{ form.identity_android_id }}" maxlength="16" placeholder="16 hex" autocapitalize="none" spellcheck="false">
+      <span class="help">16 hexadecimales. Se aplica al iniciar, dentro del invitado.</span>
+    </label>
+    <label>IMEI
+      <input name="identity_imei" value="{{ form.identity_imei }}" maxlength="15" inputmode="numeric" autocomplete="off">
+      <span class="help">15 dígitos. La telefonía real depende de la imagen Redroid.</span>
+    </label>
+    <div class="span-2 identity-sensors">
+      <p class="label-like">Sensores en el perfil</p>
+      <label class="check inline">
+        <input type="checkbox" name="identity_sensor_accel" value="si" {% if form.identity_sensor_accel == "si" %}checked{% endif %}>
+        Acelerómetro
+      </label>
+      <label class="check inline">
+        <input type="checkbox" name="identity_sensor_gyro" value="si" {% if form.identity_sensor_gyro == "si" %}checked{% endif %}>
+        Giroscopio
+      </label>
+      <label class="check inline">
+        <input type="checkbox" name="identity_sensor_light" value="si" {% if form.identity_sensor_light == "si" %}checked{% endif %}>
+        Luz ambiente
+      </label>
+      <span class="help">Redroid sigue usando sensores virtuales. Estas casillas quedan en el perfil y en el arranque del contenedor.</span>
+    </div>
+  </div>
+  <div class="actions">
+    <button class="btn" type="submit">Guardar</button>
+    {% if editing and instance and instance.is_running %}
+    <button class="btn btn-ghost" type="submit" name="restart" value="si">Guardar y reiniciar</button>
+    {% endif %}
+    <a class="btn btn-ghost" href="{% if editing %}/instancias/{{ instance.id }}{% else %}/instancias{% endif %}">Cancelar</a>
+  </div>
+</form>
+{% endblock %}

@@ -1,0 +1,15 @@
+<div id="moveFolderModal" class="modal is-hidden" role="dialog" aria-modal="true" aria-labelledby="moveFolderTitle">
+  <form id="moveFolderForm" class="modal-card" method="post" action="/instancias/0/carpeta">
+    <button type="button" class="modal-x" data-close aria-label="Cerrar">&times;</button>
+    <h2 id="moveFolderTitle">Mover a otra carpeta</h2>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    {% for folder in all_folders %}
+    <label class="check"><input type="radio" name="folder_id" value="{{ folder.id }}"> {{ folder.name }}</label>
+    {% endfor %}
+    {% if not all_folders %}<p class="help">Todavía no hay carpetas. Crea una con Nueva carpeta.</p>{% endif %}
+    <div class="modal-actions">
+      <button type="button" class="btn-red" data-close>Cancelar</button>
+      <button type="submit" class="btn-green">Mover</button>
+    </div>
+  </form>
+</div>

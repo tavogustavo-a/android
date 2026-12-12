@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Registro-Auditoría{% endblock %}
+{% block kicker %}Registro{% endblock %}
+{% block heading %}Registro-Auditoría{% endblock %}
+{% block content %}
+<div class="section-head">
+  <p class="help">Últimas 200 acciones. Las horas están en Bogotá. Lo más viejo se borra solo.</p>
+  {% if user.role == "admin" %}
+  <div class="actions">
+    <form method="post" action="/auditoria/dias" class="audit-keep">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label class="audit-days">Se borra después de
+        <input type="number" name="days" min="1" max="3650" value="{{ days }}" aria-label="Días que se conserva la auditoría" required>
+        días
+      </label>
+      <button class="btn" type="submit">Guardar</button>
+    </form>
+    <form method="post" action="/auditoria/borrar" data-confirm="¿Borrar toda la auditoría?">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="confirm" value="si">
+      <button class="btn-red" type="submit">Borrar todo</button>
+    </form>
+  </div>
+  {% else %}
+  <p class="help">Se borra sola después de {{ days }} días.</p>
+  {% endif %}
+</div>
+{% if rows %}
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr><th>Cuando</th><th>Quién</th><th>Acción</th><th>Objeto</th><th>Detalle</th></tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+      <tr>
+        <td class="mono">{{ row.created_at|hora }}</td>
+        <td>{{ row.username or "—" }}</td>
+        <td>{{ action_label(row.action) }}</td>
+        <td>{{ row.target }}</td>
+        <td>{{ row.detail }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="empty card"><p>Todavía no hay actividad.</p></div>
+{% endif %}
+{% endblock %}

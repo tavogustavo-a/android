@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+{% block title %}Servidor{% endblock %}
+{% block kicker %}Infraestructura{% endblock %}
+{% block heading %}Servidor{% endblock %}
+{% block content %}
+{% if platform == "linux" and not snap.binder_found %}
+<p class="banner banner-warn">Este Linux no muestra dispositivos Binder. Revisa el kernel antes de la primera prueba.</p>
+{% elif platform == "linux" and snap.binder_found %}
+<p class="banner banner-ok">Binder detectado: {{ snap.binder_found|join(", ") }}</p>
+{% elif platform != "linux" %}
+<p class="banner">Este panel está fuera del servidor Linux. El diagnóstico y los contenedores corren en el servidor.</p>
+{% endif %}
+{% if not snap.ok and snap.message %}<p class="banner banner-warn">{{ snap.message }}</p>{% endif %}
+{% for warning in host_warnings %}
+<p class="banner banner-warn">{{ warning }}</p>
+{% endfor %}
+{% for alert in alerts %}
+<p class="banner banner-warn">{{ alert.name }}: {{ alert.summary }}</p>
+{% endfor %}
+{% if host.pressure %}
+<p class="banner banner-warn">Presión en el host: {{ host.pressure|join(", ") }}. El panel frena iniciar y reiniciar dispositivos hasta que baje la carga.</p>
+{% endif %}
+
+<section class="card facts">
+  <h2>Monitor del host</h2>
+  <p class="help">Lectura en vivo de RAM y CPU. Sirve junto al tope del 85&nbsp;% al encender dispositivos.</p>
+  <dl>
+    <div><dt>RAM usada</dt><dd>{% if host.used_percent is not none %}{{ host.used_percent }}&nbsp;% ({{ host.used_mb|mb }} de {{ host.total_mb|mb }}){% else %}—{% endif %}</dd></div>
+    <div><dt>RAM libre</dt><dd>{% if host.available_mb is not none %}{{ host.available_mb|mb }}{% else %}—{% endif %}</dd></div>
+    <div><dt>Carga CPU</dt><dd>{% if host.load_1 is not none %}{{ "%.2f"|format(host.load_1) }}{% if host.load_5 is not none %} / {{ "%.2f"|format(host.load_5) }}{% endif %}{% if host.load_15 is not none %} / {{ "%.2f"|format(host.load_15) }}{% endif %}{% else %}—{% endif %}</dd></div>
+    <div><dt>Núcleos</dt><dd>{% if host.cpus %}{{ host.cpus }}{% elif snap.cpus %}{{ snap.cpus }}{% else %}—{% endif %}</dd></div>
+    <div><dt>RAM en ejecución</dt><dd>{{ running_mb|mb }} · CPU {{ running_cpu|cpu }}</dd></div>
+    <div><dt>RAM planificada</dt><dd>{{ planned_mb|mb }} · CPU {{ planned_cpu|cpu }} (todos los dispositivos)</dd></div>
+    <div><dt>Tope al encender</dt><dd>{{ host.ram_cap_percent }}&nbsp;% RAM y CPU según límites del panel</dd></div>
+  </dl>
+</section>
+
+<section class="card facts">
+  <h2>Lo que ve el panel</h2>
+  <dl>
+    <div><dt>Docker</dt><dd>{% if snap.ok %}{{ snap.docker_version or "conectado" }}{% else %}sin conexión{% endif %}</dd></div>
+    <div><dt>Sistema</dt><dd>{{ snap.os or "—" }}</dd></div>
+    <div><dt>CPU (Docker)</dt><dd>{% if snap.cpus %}{{ snap.cpus }}{% else %}—{% endif %}</dd></div>
+    <div><dt>RAM (Docker)</dt><dd>{{ snap.memory_total_mb|mb }}</dd></div>
+    <div><dt>Kernel</dt><dd class="mono">{{ snap.kernel or "—" }}</dd></div>
+    <div><dt>Binder</dt><dd>{% if snap.binder_found %}{{ snap.binder_found|join(", ") }}{% else %}no detectado{% endif %}</dd></div>
+    <div><dt>ADB</dt><dd>red interna, sin puerto en el host</dd></div>
+    <div><dt>Entorno del panel</dt><dd>{{ security.env }}</dd></div>
+    <div><dt>Cookie segura</dt><dd>{% if security.session_secure %}activa{% else %}apagada{% endif %}</dd></div>
+    <div><dt>Proxy de confianza</dt><dd>{% if security.trust_proxy %}activo{% else %}apagado{% endif %}</dd></div>
+    <div><dt>Tope de entornos</dt><dd>{{ security.max_instances }}</dd></div>
+    <div><dt>Copias automáticas</dt><dd>cada {{ security.backup_interval_hours }}&nbsp;h · se guardan {{ security.backup_keep }}</dd></div>
+    <div><dt>Salud extendida</dt><dd>{% if security.salud_token_set %}activa con SALUD_TOKEN{% else %}solo /salud básico{% endif %}</dd></div>
+  </dl>
+</section>
+
+<section class="card">
+  <h2>Copias de la base de datos</h2>
+  <p class="help">SQLite en <code>{{ settings.data_dir }}</code>. Las copias van en <code>backups/</code> dentro de ese mismo volumen.</p>
+  {% if last_backup and last_backup.ok %}
+  <p>Última copia: <strong>{{ last_backup.name }}</strong> ({{ last_backup.size_mb }} MB).</p>
+  {% elif last_backup and last_backup.message %}
+  <p class="help">Último intento: {{ last_backup.message }}</p>
+  {% endif %}
+  {% if backups %}
+  <ul>
+    {% for item in backups %}
+    <li>{{ item.name }} · {{ item.size_mb }} MB</li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="help">Todavía no hay copias guardadas.</p>
+  {% endif %}
+  {% if user.role == "admin" %}
+  <form class="actions" method="post" action="/servidor/copia">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="btn" type="submit">Crear copia ahora</button>
+  </form>
+  {% endif %}
+  <p class="help">En el servidor también puedes programar: <span class="mono">python scripts/backup-panel-db.py</span> desde cron.</p>
+</section>
+
+<section class="card">
+  <h2>Métricas y alertas</h2>
+  <p>Prometheus puede leer <span class="mono">GET /metrics</span>{% if security.metrics_token_set %} con <span class="mono">Authorization: Bearer</span> y <span class="mono">METRICS_TOKEN</span>{% elif security.env == "production" %} solo desde 127.0.0.1 si no hay token{% endif %}.</p>
+  <p class="help">Reglas de ejemplo: <span class="mono">deploy/prometheus-alerts.yml</span>. {% if security.alert_webhook %}Las alertas nuevas se envían a ALERT_WEBHOOK_URL.{% else %}Define ALERT_WEBHOOK_URL si quieres un POST JSON cuando cambie una alerta.{% endif %}</p>
+</section>
+<section class="card">
+  <h2>Firewall recomendado</h2>
+  <p>El panel escucha solo en <code>127.0.0.1:8080</code>. ADB no se publica. Delante va HTTPS (Caddy) o un túnel SSH.</p>
+  <p>Ejecuta una sola vez por SSH (revisa el puerto SSH antes de activar UFW):</p>
+  <pre class="logs">sudo bash scripts/configurar-firewall.sh</pre>
+  <p class="help">Abre SSH, HTTP y HTTPS. Todo lo demás entrante queda denegado. Ajusta <code>PANEL_SSH_PORT</code> si no usas el 22.</p>
+</section>
+
+<section class="card">
+  <h2>Siguiente paso en el servidor</h2>
+  <p>El diagnóstico solo lee el sistema. No instala ni modifica nada. Ejecútalo por SSH y conserva la salida.</p>
+  <pre class="logs">bash scripts/diagnostico.sh</pre>
+  <p>Con Binder presente y Docker usable, la prueba de un solo entorno es:</p>
+  <pre class="logs">bash scripts/prueba-una-instancia.sh --confirmo</pre>
+  <p class="help">Ese script publica ADB únicamente en 127.0.0.1:5555. La conexión se hace desde el propio servidor.</p>
+  {% if security.salud_token_set %}
+  <p>Monitor externo (Uptime Kuma, Prometheus, etc.): <span class="mono">GET /salud?token=…</span> devuelve RAM, Docker y estado <code>ok</code>.</p>
+  {% endif %}
+</section>
+{% endblock %}

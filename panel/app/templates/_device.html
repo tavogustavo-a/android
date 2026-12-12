@@ -1,0 +1,49 @@
+<article class="device{% if not instance.is_running %} is-offline{% endif %}" data-name="{{ instance.name }}">
+  <div class="device-meta">
+    <a href="/instancias/{{ instance.id }}"><span class="dot {% if instance.is_running %}on{% else %}off{% endif %}"></span><span>{{ instance.name }}</span></a>
+    <time>{% if instance.is_running %}en línea{% else %}fuera de línea{% endif %}</time>
+    <button
+      type="button"
+      class="gear"
+      data-gear
+      data-id="{{ instance.id }}"
+      data-running="{{ 'si' if instance.is_running else '' }}"
+      data-admin="{{ 'si' if user.role == 'admin' else '' }}"
+      data-proxy="{{ instance.proxy_id or '' }}"
+      aria-label="Herramientas de {{ instance.name }}"
+    >
+      <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false" preserveAspectRatio="xMidYMid meet">
+        <path fill="currentColor" fill-rule="evenodd" clip-rule="evenodd" d="M7.84 1.804A1 1 0 0 1 8.82 1h2.36a1 1 0 0 1 .98.804l.331 1.652a6.993 6.993 0 0 1 1.929 1.115l1.598-.54a1 1 0 0 1 1.186.447l1.18 2.044a1 1 0 0 1-.205 1.251l-1.267 1.113a7.047 7.047 0 0 0 0 2.228l1.267 1.113a1 1 0 0 1 .206 1.25l-1.18 2.045a1 1 0 0 1-1.187.447l-1.598-.54a6.993 6.993 0 0 1-1.929 1.115l-.33 1.652a1 1 0 0 1-.98.804H8.82a1 1 0 0 1-.98-.804l-.331-1.652a6.993 6.993 0 0 1-1.929-1.115l-1.598.54a1 1 0 0 1-1.186-.447l-1.18-2.044a1 1 0 0 1 .205-1.251l1.267-1.113a7.047 7.047 0 0 0 0-2.228L2.054 6.287a1 1 0 0 1-.206-1.25l1.18-2.045a1 1 0 0 1 1.187-.447l1.598.54A6.993 6.993 0 0 1 7.66 2.43l.33-1.652zM10 13a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/>
+      </svg>
+    </button>
+  </div>
+  {% if large %}
+  <div class="phone phone-lg" data-camera data-live="{{ instance.id }}" data-running="{{ 'si' if instance.is_running else '' }}">
+    <span class="bezel">
+      <span class="screen">
+        <img class="live-screen" alt="" data-stream="1" hidden>
+        <video class="camera-view" playsinline autoplay muted hidden></video>
+        <span class="statusbar"><span>12:30</span><span class="signals"></span></span>
+        <span class="gsearch">Google</span>
+        <span class="dock" aria-hidden="true">
+          <i></i><i></i><i></i><i></i><i></i>
+        </span>
+        <button type="button" class="camera-btn" data-camera-start>Cámara</button>
+      </span>
+    </span>
+    <p class="camera-note" data-camera-note></p>
+  </div>
+  {% else %}
+  <a class="phone" href="/instancias/{{ instance.id }}" aria-label="Abrir {{ instance.name }}">
+    <span class="bezel">
+      <span class="screen">
+        <span class="statusbar"><span>12:30</span><span class="signals"></span></span>
+        <span class="gsearch">Google</span>
+        <span class="dock" aria-hidden="true">
+          <i></i><i></i><i></i><i></i><i></i>
+        </span>
+      </span>
+    </span>
+  </a>
+  {% endif %}
+</article>

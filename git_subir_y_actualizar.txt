@@ -1,0 +1,31 @@
+######## si no deja subir porque no se fia haz esto
+git config --global --add safe.directory "D:/proyectos/16. multiples celulares"
+######################################################
+### se usan por primera vez después ya no se usa
+## En GitHub crea antes el repo vacío: tavogustavo-a/android (sin README).
+## En la carpeta del proyecto (PC):
+git init
+git status
+git add .
+git commit -m "se agrega el proyecto"
+git branch -M main
+git remote add origin https://github.com/tavogustavo-a/android.git
+git push -u origin main
+--------------------------------------------------------
+--------------------------------------------------------
+### para volver a conectar el escritorio remoto
+git pull origin main
+### se sigue usando para subir nuevo repertorio o actualizarlo
+git status
+git add .
+git commit -m "1"
+git push origin main
+--------------------------------------------------------
+--------------------------------------------------------
+## Actualización el servidor se usa mucho
+## .env no se sube. La base de los Android queda en el volumen panel-data.
+cd /home/android/android
+git pull origin main
+docker compose up -d --build
+sudo nginx -t
+sudo systemctl restart nginx

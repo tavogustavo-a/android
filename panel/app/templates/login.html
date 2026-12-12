@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="csrf-token" content="{{ csrf }}">
+  <title>Entrar · tupremium androids</title>
+  <link rel="icon" href="/favicon.ico" sizes="32x32">
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <link rel="stylesheet" href="/static/style.css?v=9">
+</head>
+<body class="login-body">
+  <main class="card login-card">
+    <a class="brand" href="/login">
+      <img class="brand-mark" src="/static/logo.svg" alt="">
+      <span class="brand-copy"><strong>tupremium</strong><span>androids</span></span>
+    </a>
+    {% if dev_hint %}<p class="banner banner-warn">{{ dev_hint }}</p>{% endif %}
+    {% if error %}<p class="banner banner-error" role="alert">{{ error }}</p>{% endif %}
+    <form method="post" action="/login">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="next_url" value="{{ next_url }}">
+      <label>
+        <input name="username" value="{{ form.username }}" placeholder="usuario" aria-label="usuario" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+      </label>
+      <label>
+        <span class="password-wrap">
+          <input type="password" name="password" placeholder="contraseña" aria-label="contraseña" autocomplete="current-password" required>
+          {% include "_eye.html" %}
+        </span>
+      </label>
+      <button class="btn" type="submit">Entrar</button>
+    </form>
+    <p class="login-forgot"><a class="btn-red" href="/recuperar">¿Olvidaste tu contraseña?</a></p>
+  </main>
+  <script src="/static/app.js?v=5"></script>
+</body>
+</html>

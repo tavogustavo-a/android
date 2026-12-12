@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% block title %}{% if current_folder %}{{ current_folder.name }}{% else %}Dispositivos{% endif %}{% endblock %}
+{% block heading %}{% endblock %}
+{% block content %}
+{% if not snap.ok and snap.message %}<p class="banner banner-warn">{{ snap.message }}</p>{% endif %}
+<section class="board view-pantallas" data-poll="/api/metricas">
+  <div class="device-toolbar">
+    {% if user.role == "admin" %}
+    <a class="btn" href="/instancias/nueva">Nuevo dispositivo</a>
+    {% endif %}
+    <span class="count">{{ total }} {% if total == 1 %}dispositivo{% else %}dispositivos{% endif %}</span>
+    <input id="buscar-dispositivo" name="buscar" type="search" data-filter placeholder="Buscar" aria-label="Buscar dispositivo" autocomplete="off">
+  </div>
+  <div class="shot-view">
+    {% if instances %}
+    <div class="device-grid">
+      {% for instance in instances %}
+      {% set large = false %}
+      {% include "_device.html" %}
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="empty">
+      <p>{% if current_folder %}Esta carpeta no tiene dispositivos.{% else %}Todavía no hay dispositivos.{% endif %}</p>
+      {% if user.role == "admin" %}<a class="btn" href="/instancias/nueva{% if current_folder %}?carpeta={{ current_folder.id }}{% endif %}">Crear el primero</a>{% endif %}
+    </div>
+    {% endif %}
+  </div>
+  <div class="todo-view">
+    {% if every %}
+    <div class="device-grid">
+      {% for instance in every %}
+      {% set large = false %}
+      {% include "_device.html" %}
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="empty"><p>Todavía no hay dispositivos.</p></div>
+    {% endif %}
+  </div>
+  <div class="list-view list-for-pantallas">
+    {% if folders %}
+    <h2 class="list-label">Carpetas</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Nombre</th><th>Contenido</th></tr>
+        </thead>
+        <tbody>
+          {% for folder in folders %}
+          <tr data-name="{{ folder.name }}">
+            <td><a href="/instancias?carpeta={{ folder.id }}">{{ folder.name }}</a></td>
+            <td>{{ folder.device_count }} {% if folder.device_count == 1 %}dispositivo{% else %}dispositivos{% endif %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+    {% if instances %}
+    <h2 class="list-label">Dispositivos</h2>
+    {% include "_device_rows.html" %}
+    {% elif not folders %}
+    <div class="empty"><p>{% if current_folder %}Esta carpeta no tiene dispositivos.{% else %}Todavía no hay dispositivos.{% endif %}</p></div>
+    {% endif %}
+  </div>
+  <div class="list-view list-for-todo">
+    {% if every %}
+    <h2 class="list-label">Todo</h2>
+    {% with instances=every %}{% include "_device_rows.html" %}{% endwith %}
+    {% else %}
+    <div class="empty"><p>Todavía no hay dispositivos.</p></div>
+    {% endif %}
+  </div>
+</section>
+<p class="help" data-metrics-note>El uso en vivo se actualiza cada 15 segundos.</p>
+{% if user.role == "admin" %}
+{% if current_folder %}
+<div id="renameFolderModal" class="modal is-hidden" role="dialog" aria-modal="true" aria-labelledby="renameFolderTitle">
+  <form class="modal-card" method="post" action="/carpetas/{{ current_folder.id }}/nombre">
+    <button type="button" class="modal-x" data-close aria-label="Cerrar">&times;</button>
+    <h2 id="renameFolderTitle">Cambiar nombre</h2>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="field-only">
+      <input name="name" required maxlength="40" value="{{ current_folder.name }}" placeholder="nombre" aria-label="nombre" autocomplete="off">
+    </label>
+    <div class="modal-actions">
+      <button type="button" class="btn-red" data-close>Cancelar</button>
+      <button type="submit" class="btn-green">Guardar</button>
+    </div>
+  </form>
+</div>
+{% endif %}
+<div id="folderModal" class="modal is-hidden" role="dialog" aria-modal="true" aria-labelledby="folderTitle">
+  <form class="modal-card" method="post" action="/carpetas">
+    <button type="button" class="modal-x" data-close aria-label="Cerrar">&times;</button>
+    <h2 id="folderTitle">Nueva carpeta</h2>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="field-only">
+      <input name="name" required maxlength="40" placeholder="nombre" aria-label="nombre" autocomplete="off">
+    </label>
+    <div class="modal-actions">
+      <button type="button" class="btn-red" data-close>Cancelar</button>
+      <button type="submit" class="btn-green">Guardar</button>
+    </div>
+  </form>
+</div>
+{% include "_move_folder.html" %}
+{% include "_proxy_assign.html" %}
+{% endif %}
+{% endblock %}

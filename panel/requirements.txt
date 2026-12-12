@@ -1,0 +1,11 @@
+fastapi>=0.115
+uvicorn>=0.32
+jinja2>=3.1
+python-multipart>=0.0.9
+sqlalchemy>=2.0.36
+itsdangerous>=2.2
+docker>=7.1
+tzdata>=2024.2
+pyotp>=2.9
+pillow>=10.4
+segno>=1.6

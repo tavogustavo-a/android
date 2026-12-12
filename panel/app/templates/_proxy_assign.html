@@ -1,0 +1,18 @@
+<div id="proxyAssignModal" class="modal is-hidden" role="dialog" aria-modal="true" aria-labelledby="proxyAssignTitle">
+  <form id="proxyAssignForm" class="modal-card" method="post" action="/instancias/0/proxy">
+    <button type="button" class="modal-x" data-close aria-label="Cerrar">&times;</button>
+    <h2 id="proxyAssignTitle">Proxys</h2>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="next_url" value="/instancias">
+    <label class="check"><input type="radio" name="proxy_id" value="" checked> Sin proxy</label>
+    {% for proxy in proxies %}
+    <label class="check"><input type="radio" name="proxy_id" value="{{ proxy.id }}"> {{ proxy.label }} · {{ proxy.display }}</label>
+    {% endfor %}
+    {% if not proxies %}<p class="help">Todavía no hay proxies. Créalos en Proxys.</p>{% endif %}
+    <p class="help">Si el dispositivo está encendido, el Android usa el proxy guardado para el tráfico HTTP y HTTPS.</p>
+    <div class="modal-actions">
+      <button type="button" class="btn-red" data-close>Cancelar</button>
+      <button type="submit" class="btn-green">Guardar</button>
+    </div>
+  </form>
+</div>

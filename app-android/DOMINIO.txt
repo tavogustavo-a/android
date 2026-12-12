@@ -1,0 +1,5 @@
+# URL pública del panel de celulares.
+https://android.tupremiumm.com
+
+applicationId=com.tupremium.androids
+appName=tupremium androids

@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MultiPremium</title>
+  <link rel="stylesheet" href="/escritorio/app.css?v=3">
+</head>
+<body class="manager">
+  <header class="top">
+    <div class="tools">
+      <button type="button" id="btn-new" class="primary">Nuevo</button>
+      <button type="button" id="btn-start">Iniciar</button>
+      <button type="button" id="btn-stop">Detener</button>
+      <button type="button" id="btn-restart">Reiniciar</button>
+    </div>
+  </header>
+  <p class="notice" id="notice" hidden></p>
+  <aside class="list" id="list"></aside>
+  <dialog id="create">
+    <form id="create-form">
+      <h2 id="form-title">Nuevo Android</h2>
+      <label>Nombre
+        <input name="name" required maxlength="32" placeholder="laboratorio" autocomplete="off">
+      </label>
+      <label>Sistema
+        <select name="image" id="image"></select>
+      </label>
+      <label>RAM (MB)
+        <input name="memory_mb" value="1536" inputmode="numeric">
+      </label>
+      <label>CPU
+        <input name="cpu" value="1">
+      </label>
+      <label class="edit-only">Ancho
+        <input name="width" value="720" inputmode="numeric">
+      </label>
+      <label class="edit-only">Alto
+        <input name="height" value="1280" inputmode="numeric">
+      </label>
+      <p class="hint" id="form-hint"></p>
+      <div class="dialog-actions">
+        <button type="button" id="create-cancel">Cancelar</button>
+        <button type="submit" class="primary">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+  <script src="/escritorio/app.js?v=4"></script>
+</body>
+</html>

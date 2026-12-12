@@ -1,0 +1,25 @@
+"""Rutas y nombres de las copias de un dispositivo."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+NAME_RE = re.compile(r"^[0-9]{8}-[0-9]{6}\.tar\.gz$")
+MAX_PER_DEVICE = 5
+
+
+def snapshot_root(data_dir: Path, instance_id: int) -> Path:
+    path = data_dir / "snapshots" / str(int(instance_id))
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def archive_path(data_dir: Path, instance_id: int, filename: str) -> Path | None:
+    if not NAME_RE.fullmatch(filename or ""):
+        return None
+    root = snapshot_root(data_dir, instance_id).resolve()
+    target = (root / filename).resolve()
+    if root not in target.parents:
+        return None
+    return target

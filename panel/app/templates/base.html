@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="csrf-token" content="{{ csrf }}">
+  <title>{% block title %}Panel{% endblock %} · tupremium androids</title>
+  <link rel="icon" href="/favicon.ico" sizes="32x32">
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <link rel="stylesheet" href="/static/style.css?v=40">
+</head>
+<body>
+  <a class="skip" href="#contenido">Saltar al contenido</a>
+  <header class="topbar">
+    <button type="button" class="top-brand" data-nav-toggle aria-expanded="false" aria-controls="menu-secciones">
+      <img class="brand-mark" src="/static/logo.svg" alt="">
+      <span class="brand-copy"><strong>tupremium</strong><span>androids</span></span>
+    </button>
+  </header>
+  <div class="shell">
+    <aside class="sidebar">
+      <nav class="nav" id="menu-secciones" aria-label="Secciones">
+        <a href="/instancias" aria-label="Dispositivos" {% if nav == "entornos" %}aria-current="page"{% endif %}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/></svg>
+          <span class="nav-label">Dispositivos</span>
+        </a>
+        {% if user.role == "admin" %}
+        <a href="/usuarios" aria-label="Usuarios" {% if nav == "usuarios" %}aria-current="page"{% endif %}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3.5 19c.8-3 2.8-4.5 5.5-4.5S14.2 16 15 19"/><circle cx="17" cy="9" r="2.2"/><path d="M16.2 14.6c2 .3 3.4 1.5 4.1 4.4"/></svg>
+          <span class="nav-label">Usuarios</span>
+        </a>
+        <a href="/proxys" aria-label="Proxys" {% if nav == "proxys" %}aria-current="page"{% endif %}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="2.2"/><circle cx="18" cy="7" r="2.2"/><circle cx="18" cy="17" r="2.2"/><path d="M8 12h6M16.2 8.4 9.2 11M16.2 15.6 9.2 13"/></svg>
+          <span class="nav-label">Proxys</span>
+        </a>
+        {% endif %}
+        <a href="/auditoria" aria-label="Registro-Auditoría" {% if nav == "auditoria" %}aria-current="page"{% endif %}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h12v16H6z"/><path d="M9 8h6M9 12h6M9 16h4"/></svg>
+          <span class="nav-label">Registro-Auditoría</span>
+        </a>
+        <a href="/servidor" aria-label="Servidor" {% if nav == "servidor" %}aria-current="page"{% endif %}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 7h.01M7 17h.01"/></svg>
+          <span class="nav-label">Servidor</span>
+        </a>
+      </nav>
+    </aside>
+    <div class="workspace">
+      {% set title_text = self.heading()|trim %}
+      {% if title_text %}
+      <header class="page-head">
+        <p class="kicker">{% block kicker %}{% endblock %}</p>
+        <h1>{{ title_text }}</h1>
+      </header>
+      {% endif %}
+      <main id="contenido">
+        {% if flash %}
+        <p class="banner banner-{{ flash.category }}" role="status">{{ flash.message }}</p>
+        {% endif %}
+        {% block content %}{% endblock %}
+      </main>
+    </div>
+  </div>
+  <div id="gearMenu" class="ctx is-hidden" role="menu">
+    <button type="button" data-gear-action="power">Iniciar</button>
+    <button type="button" data-gear-action="restart">Reiniciar</button>
+    <a data-gear-action="open" href="/instancias">Editar</a>
+    <button type="button" class="proxy-link" data-gear-action="proxy" data-url="/instancias/0/proxy">Proxys</button>
+    <a href="/auditoria">Registro-Auditoría</a>
+    <button type="button" class="danger" data-gear-action="delete">Eliminar</button>
+  </div>
+  <div id="gearDeleteModal" class="modal is-hidden" role="dialog" aria-modal="true" aria-labelledby="gearDeleteTitle">
+    <form id="gearDeleteForm" class="modal-card" method="post" action="/instancias/0/eliminar">
+      <button type="button" class="modal-x" data-close aria-label="Cerrar">&times;</button>
+      <h2 id="gearDeleteTitle">Eliminar entorno</h2>
+      <p>El volumen de datos se conserva salvo que lo marques.</p>
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label class="check"><input type="checkbox" name="confirm" value="si" required> Confirmo que quiero eliminar este entorno</label>
+      <label class="check"><input type="checkbox" name="wipe" value="si"> Borrar también el volumen de datos</label>
+      <button class="btn btn-danger" type="submit">Eliminar entorno</button>
+    </form>
+  </div>
+  <script src="/static/app.js?v=21"></script>
+</body>
+</html>

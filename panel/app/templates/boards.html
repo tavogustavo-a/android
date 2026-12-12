@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}Placas{% endblock %}
+{% block heading %}Placas{% endblock %}
+{% block content %}
+<section class="users-page">
+  <div class="section-head">
+    <p class="help">Una placa es el equipo que parte su memoria y su CPU en varios Android. Cada dispositivo nuevo cabe solo si todavía queda espacio.</p>
+    <button type="button" class="btn-blue" data-open="createBoardModal">Nueva placa</button>
+  </div>
+  {% if boards %}
+  <div class="user-list">
+    {% for board in boards %}
+    <article class="user-item">
+      <div class="user-item-name">
+        <strong>{{ board.name }}</strong>
+        <span class="pill">{{ board.instance_count }} dispositivos</span>
+        <small>{{ board.used_mb }} / {{ board.memory_mb }} MB · {{ board.used_cpu }} / {{ board.cpu }} CPU · {{ board.free_mb }} MB libres</small>
+      </div>
+      <div class="user-item-actions">
+        <form method="post" action="/placas/{{ board.id }}/eliminar" data-confirm="¿Eliminar esta placa?">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <button type="submit" class="btn-red proxy-text-btn" {% if board.instance_count %}disabled title="Quita los dispositivos antes"{% endif %}>Eliminar</button>
+        </form>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="help">Todavía no hay placas.</p>
+  {% endif %}
+</section>
+
+<div id="createBoardModal" class="modal is-hidden" role="dialog" aria-modal="true" aria-labelledby="createBoardTitle">
+  <form class="modal-card" method="post" action="/placas">
+    <button type="button" class="modal-x" data-close aria-label="Cerrar">&times;</button>
+    <h2 id="createBoardTitle">Nueva placa</h2>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="field-only">
+      <input name="name" required maxlength="40" placeholder="nombre" aria-label="nombre" autocomplete="off">
+    </label>
+    <label class="field-only">
+      <input name="memory_mb" type="number" min="1024" max="262144" step="512" value="8192" required placeholder="memoria MB" aria-label="memoria MB">
+    </label>
+    <label class="field-only">
+      <input name="cpu" type="number" min="1" max="128" step="0.5" value="4" required placeholder="cpu" aria-label="cpu">
+    </label>
+    <div class="modal-actions">
+      <button type="button" class="btn-red" data-close>Cancelar</button>
+      <button type="submit" class="btn-green">Guardar</button>
+    </div>
+  </form>
+</div>
+{% endblock %}

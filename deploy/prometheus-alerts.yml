@@ -1,0 +1,31 @@
+groups:
+  - name: panel-android
+    rules:
+      - alert: HostRamAlta
+        expr: panel_host_ram_used_ratio >= 0.85
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: La RAM del host supera el 85 %.
+      - alert: HostCpuAlta
+        expr: panel_host_cpu_pressure == 1
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: La carga de CPU del host está cerca del límite.
+      - alert: DockerCaido
+        expr: panel_docker_up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: El panel no habla con Docker.
+      - alert: PanelCaido
+        expr: up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: El panel no responde al scrape.

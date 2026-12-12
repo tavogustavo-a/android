@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Cuenta{% endblock %}
+{% block heading %}Cuenta{% endblock %}
+{% block content %}
+<section class="card">
+  <h2>Segundo factor</h2>
+  {% if user.twofa_enabled %}
+  <p>El ingreso ya pide un código de la app de autenticación.</p>
+  <form method="post" action="/cuenta/2fa/apagar" class="grid">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Clave actual
+      <input type="password" name="password" autocomplete="current-password" required>
+    </label>
+    <label>Código de 6 dígitos
+      <input name="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code" required>
+    </label>
+    <div class="actions span-2">
+      <button class="btn btn-ghost" type="submit">Apagar 2FA</button>
+    </div>
+  </form>
+  {% elif pending_secret %}
+  <p>Escanea el código con Google Authenticator, Aegis u otra app TOTP y confirma un código.</p>
+  <div class="qr-box">{{ qr_svg|safe }}</div>
+  <p class="mono">{{ pending_secret }}</p>
+  <form method="post" action="/cuenta/2fa/activar" class="actions">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input name="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="123456" required>
+    <button class="btn" type="submit">Activar</button>
+  </form>
+  {% else %}
+  <p class="help">Opcional. Si lo activas, después de la clave el panel pide un código de 6 dígitos.</p>
+  <form method="post" action="/cuenta/2fa/preparar">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="btn" type="submit">Preparar 2FA</button>
+  </form>
+  {% endif %}
+</section>
+{% endblock %}

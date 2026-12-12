@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% block title %}Inicio{% endblock %}
+{% block heading %}{% endblock %}
+{% block content %}
+{% if platform == "linux" and not snap.binder_found %}
+<p class="banner banner-warn">Este Linux no muestra dispositivos Binder. Ejecuta el diagnóstico y revisa el kernel antes de iniciar un entorno.</p>
+{% elif platform != "linux" %}
+<p class="banner">Este panel está fuera del servidor Linux. Los teléfonos se encienden en el servidor después del diagnóstico.</p>
+{% endif %}
+{% if not snap.ok and snap.message %}
+<p class="banner banner-warn">{{ snap.message }}</p>
+{% endif %}
+{% if scale.warning %}<p class="banner banner-warn">{{ scale.warning }}</p>{% endif %}
+
+<section class="board view-pantallas" data-board data-poll="/api/metricas">
+  <div class="summary">
+    <div class="summary-item devices">
+      <strong>{{ instances|length }}</strong>
+      <span>Dispositivos</span>
+    </div>
+    <div class="summary-item online">
+      <strong>{{ scale.running }}</strong>
+      <span>En línea</span>
+    </div>
+    <div class="summary-item offline">
+      <strong>{{ instances|length - scale.running }}</strong>
+      <span>Fuera de línea</span>
+    </div>
+  </div>
+  <div class="viewbar">
+    <div class="views" role="tablist">
+      <button type="button" data-set-view="pantallas" aria-selected="true">Pantallas</button>
+      <button type="button" data-set-view="lista">Lista</button>
+    </div>
+    <div class="viewbar-tools">
+      <input id="buscar-dispositivo" name="buscar" type="search" data-filter placeholder="Buscar" aria-label="Buscar dispositivo" autocomplete="off">
+      {% if user.role == "admin" %}<a class="btn" href="/instancias/nueva">Nuevo</a>{% endif %}
+    </div>
+  </div>
+  <div class="shot-view">
+    {% if instances %}
+    <div class="device-grid">
+      {% for instance in instances %}
+      {% set large = false %}
+      {% include "_device.html" %}
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="empty">
+      <p>Todavía no hay dispositivos. Crea el primero y aparecerá aquí como una pantalla.</p>
+      {% if user.role == "admin" %}<a class="btn" href="/instancias/nueva">Nuevo dispositivo</a>{% endif %}
+    </div>
+    {% endif %}
+  </div>
+  <div class="list-view">
+    {% if instances %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Nombre</th><th>Estado</th><th>RAM</th><th>Uso</th></tr>
+        </thead>
+        <tbody>
+          {% for instance in instances %}
+          <tr data-name="{{ instance.name }}">
+            <td><a href="/instancias/{{ instance.id }}">{{ instance.name }}</a></td>
+            <td><span class="pill pill-{{ instance.runtime_status }}">{{ instance.runtime_label }}</span></td>
+            <td class="mono">{{ instance.memory_mb }} MB</td>
+            <td class="mono" data-ram-for="{{ instance.id }}">—</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+  </div>
+</section>
+<p class="help" data-metrics-note>La medición en vivo se actualiza cada 15 segundos.</p>
+{% endblock %}

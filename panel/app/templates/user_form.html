@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}{% if mode == "nuevo" %}Nuevo usuario{% else %}Editar {{ username }}{% endif %}{% endblock %}
+{% block kicker %}Acceso{% endblock %}
+{% block heading %}{% if mode == "nuevo" %}Nuevo usuario{% else %}Editar {{ username }}{% endif %}{% endblock %}
+{% block content %}
+{% if errors %}
+<div class="banner banner-error" role="alert">
+  <ul>{% for error in errors %}<li>{{ error }}</li>{% endfor %}</ul>
+</div>
+{% endif %}
+<form class="card form" method="post" action="{{ action }}">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <div class="grid">
+    {% if mode == "nuevo" %}
+    <label>Usuario
+      <input name="username" value="{{ form.username }}" required autocapitalize="none" spellcheck="false" autocomplete="off">
+    </label>
+    <label>Clave
+      <span class="password-wrap">
+        <input type="password" name="password" required minlength="10" autocomplete="new-password">
+        {% include "_eye.html" %}
+      </span>
+      <span class="help">Mínimo 10 caracteres.</span>
+    </label>
+    {% else %}
+    <p class="span-2">Usuario <strong>{{ username }}</strong></p>
+    <label class="span-2">Clave nueva
+      <span class="password-wrap">
+        <input type="password" name="password" minlength="10" autocomplete="new-password" placeholder="Vacío para conservarla">
+        {% include "_eye.html" %}
+      </span>
+    </label>
+    <label class="check span-2">
+      <input type="checkbox" name="active" value="si" {% if form.active == "si" %}checked{% endif %}>
+      Activo
+    </label>
+    {% endif %}
+    <label class="span-2">Rol
+      <select name="role">
+        <option value="operator" {% if form.role == "operator" %}selected{% endif %}>Operador</option>
+        <option value="admin" {% if form.role == "admin" %}selected{% endif %}>Administrador</option>
+      </select>
+      <span class="help">El operador maneja entornos que ya existen. El administrador define límites y usuarios.</span>
+    </label>
+  </div>
+  <div class="actions">
+    <button class="btn" type="submit">Guardar</button>
+    <a class="btn btn-ghost" href="/usuarios">Cancelar</a>
+  </div>
+</form>
+{% endblock %}

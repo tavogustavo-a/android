@@ -1,0 +1,175 @@
+## Dominio: android.tupremiumm.com (subdominio, sin www)
+## 0. Usuario root → crear usuario android
+``````````````````````````````````````````````````````````
+adduser android
+usermod -aG sudo android
+usermod -aG android www-data
+``````````````````````````````````````````````````````````
+## 1. Actualizar sistema e instalar paquetes
+sudo apt-get update
+sudo apt-get upgrade -y
+sudo apt-get install -y docker.io docker-compose-v2 git nginx
+sudo apt-get install -y certbot python3-certbot-nginx
+sudo apt-get install -y linux-modules-extra-$(uname -r)
+``````````````````````````````````````````````````````````
+## 1.1 Docker – el usuario android puede usarlo
+sudo systemctl enable docker
+sudo systemctl start docker
+sudo usermod -aG docker android
+sudo ss -ltnp | grep docker
+## Cierra la sesión y entra como android antes del paso 5.
+``````````````````````````````````````````````````````````
+## 1.2 Binder – sin esto el Android no arranca
+sudo modprobe binder_linux devices="binder,hwbinder,vndbinder"
+ls -d /dev/binder /dev/hwbinder /dev/vndbinder
+echo "binder_linux" | sudo tee /etc/modules-load.d/binder.conf
+echo 'options binder_linux devices="binder,hwbinder,vndbinder"' | sudo tee /etc/modprobe.d/binder.conf
+``````````````````````````````````````````````````````````
+## 2. Clonar proyecto
+## Entra con el usuario android.
+su - android
+git clone https://github.com/tavogustavo-a/android.git /home/android/android
+cd /home/android/android
+``````````````````````````````````````````````````````````
+## 3. Configurar .env
+## Copia esto en el servidor. No lo subas a GitHub.
+## La clave ADMIN_PASSWORD tiene que tener 10 caracteres o más.
+``````````````````````````````````````````````````````````
+nano /home/android/android/.env
+``````````````````````````````````````````````````````````
+APP_ENV=production
+ADMIN_USERNAME=android
+ADMIN_PASSWORD=14646
+SESSION_SECRET=6xHDtrqI-nVHtcyGxfOb-QKd6ULgD4XpPt3SgqE5jjdnLA0visW2C4cuSY5rqN43
+SESSION_SECURE=1
+TRUST_PROXY=1
+MAX_INSTANCES=50
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=465
+SMTP_USER=tupremium.com@gmail.com
+SMTP_PASSWORD=slvn xphm addw hypg
+SMTP_FROM=tupremium.com@gmail.com
+PANEL_PUBLIC_URL=https://android.tupremiumm.com
+MULTIPREMIUM_TOKEN=nn9Gm-mDuEVwpH9_Eldx-QxGCYs_QT3ap4lyRx6NPzg
+BACKUP_INTERVAL_HOURS=24
+BACKUP_KEEP=14
+``````````````````````````````````````````````````````````
+sudo chmod 640 /home/android/android/.env
+sudo chown android:www-data /home/android/android/.env
+``````````````````````````````````````````````````````````
+## 4. Carpetas de datos
+## Los Android y la base del panel quedan en el volumen Docker panel-data.
+mkdir -p /home/android/android
+sudo chown -R android:www-data /home/android/android
+``````````````````````````````````````````````````````````
+## 5. Servicio
+## Lo levanta Docker. No uses un servicio python aparte.
+## Cierra sesión y entra otra vez como android para que el grupo docker valga.
+cd /home/android/android
+docker compose up -d --build
+docker compose ps
+curl -s http://127.0.0.1:8080/salud
+``````````````````````````````````````````````````````````
+## 6. Nginx del subdominio (no toca los otros sitios)
+sudo tee /etc/nginx/sites-available/android.conf > /dev/null <<EOF
+server {
+    listen 80;
+    server_name android.tupremiumm.com;
+    client_max_body_size 20M;
+    gzip on;
+    gzip_types text/css application/javascript text/javascript application/json text/plain;
+
+    location ~ /.well-known/acme-challenge/ {
+        allow all;
+        root /var/www/html;
+    }
+
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+        proxy_set_header X-Forwarded-Host \$host;
+        proxy_set_header X-Forwarded-Port \$server_port;
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
+        proxy_buffering off;
+    }
+}
+EOF
+``````````````````````````````````````````````````````````
+## Activar sitio y probar.
+sudo ln -sf /etc/nginx/sites-available/android.conf /etc/nginx/sites-enabled/
+sudo nginx -t
+sudo systemctl reload nginx
+``````````````````````````````````````````````````````````
+## 7. DNS: un registro A de android.tupremiumm.com hacia la IP del servidor.
+## Certbot – solo el subdominio
+sudo certbot --nginx -d android.tupremiumm.com --email admin@tupremiumm.com --agree-tos --no-eff-email -n --redirect
+``````````````````````````````````````````````````````````
+## 8. Nginx – headers de seguridad (después de Certbot, dentro del server de android.tupremiumm.com)
+sudo nano /etc/nginx/sites-available/android.conf
+``````````````````````````````````````````````````````````
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header X-Content-Type-Options nosniff always;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    add_header Content-Security-Policy "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' blob: data:; frame-ancestors 'none'; base-uri 'self'; form-action 'self';" always;
+    add_header Permissions-Policy "geolocation=(self), microphone=(self), camera=(self), payment=(), usb=(), serial=(), bluetooth=()" always;
+``````````````````````````````````````````````````````````
+sudo nginx -t
+sudo systemctl reload nginx
+``````````````````````````````````````````````````````````
+## 9. Permisos www-data y home
+chmod 710 /home/android
+sudo usermod -aG android www-data
+``````````````````````````````````````````````````````````
+## 10. Firewall UFW y habilitar servicios al inicio
+## Si UFW ya está activo por el otro proyecto, solo asegura Nginx y SSH.
+sudo apt-get install ufw -y
+sudo ufw allow ssh
+sudo ufw allow 'Nginx Full'
+yes | sudo ufw enable
+sudo ufw status
+sudo systemctl enable docker
+sudo systemctl enable nginx
+``````````````````````````````````````````````````````````
+## 11. Actualizaciones automáticas
+sudo apt-get install unattended-upgrades -y
+sudo dpkg-reconfigure --priority=low unattended-upgrades
+``````````````````````````````````````````````````````````
+## 12. Zona horaria
+sudo timedatectl set-timezone America/Bogota
+timedatectl
+``````````````````````````````````````````````````````````
+## 13. Verificar renovación SSL
+sudo certbot renew --dry-run
+``````````````````````````````````````````````````````````
+## 14. Fail2ban
+sudo apt-get install fail2ban -y
+sudo systemctl enable fail2ban
+sudo systemctl start fail2ban
+``````````````````````````````````````````````````````````
+## 15. Verificar que Certbot tenga timer activo
+sudo systemctl list-timers | grep certbot
+``````````````````````````````````````````````````````````
+## 16. Copia local de la base, cada día a las 3:00 (sin Gmail)
+sudo mkdir -p /home/android/respaldos
+sudo chown android:android /home/android/respaldos
+(crontab -u android -l 2>/dev/null | grep -v "android_panel"; echo '0 3 * * * cd /home/android/android && docker run --rm -v android_panel-data:/data -v /home/android/respaldos:/out alpine tar czf /out/android_panel_$(date +\%Y\%m\%d).tar.gz -C /data .') | crontab -u android -
+crontab -u android -l
+``````````````````````````````````````````````````````````
+## 17. Entrar
+## https://android.tupremiumm.com
+## Usuario: android
+## La clave es ADMIN_PASSWORD del .env. En producción tiene que tener 10 caracteres o más.
+## MultiPremium en el PC usa https://android.tupremiumm.com y la misma MULTIPREMIUM_TOKEN.
+``````````````````````````````````````````````````````````
+## 18. Actualización el servidor
+cd /home/android/android
+git pull origin main
+docker compose up -d --build
+sudo nginx -t
+sudo systemctl restart nginx

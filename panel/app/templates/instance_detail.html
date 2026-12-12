@@ -1,0 +1,209 @@
+{% extends "base.html" %}
+{% block title %}{{ instance.name }}{% endblock %}
+{% block heading %}{% endblock %}
+{% block content %}
+{% if user.role == "admin" %}{% include "_move_folder.html" %}{% include "_proxy_assign.html" %}{% endif %}
+{% if instance.last_error %}<p class="banner banner-error">{{ instance.last_error }}</p>{% endif %}
+{% if live.message and (not flash or flash.message != live.message) %}<p class="banner banner-warn">{{ live.message }}</p>{% endif %}
+<div class="detail-layout" data-context>
+  <div class="stage">
+    {% set large = true %}
+    {% include "_device.html" %}
+  </div>
+  <div>
+<div class="section-head">
+  <p><span class="pill pill-{{ instance.runtime_status }}" data-status>{{ instance.runtime_label }}</span></p>
+  <div class="actions">
+    {% if instance.is_running %}
+    <form method="post" action="/instancias/{{ instance.id }}/detener">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="btn" type="submit">Detener</button>
+    </form>
+    {% else %}
+    <form method="post" action="/instancias/{{ instance.id }}/iniciar">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="btn" type="submit">Iniciar</button>
+    </form>
+    {% endif %}
+    <form method="post" action="/instancias/{{ instance.id }}/reiniciar">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="btn btn-ghost" type="submit">Reiniciar</button>
+    </form>
+    <a class="btn btn-ghost" href="/auditoria">Auditoría</a>
+  </div>
+</div>
+
+<section class="cards" data-poll="/api/instancias/{{ instance.id }}/estado">
+  <article class="card">
+    <h2>CPU</h2>
+    <p class="stat" data-cpu>{{ live.cpu_percent }} %</p>
+  </article>
+  <article class="card">
+    <h2>RAM en uso</h2>
+    <p class="stat" data-ram>{{ live.memory_mb }} MB</p>
+  </article>
+  <article class="card">
+    <h2>Límite</h2>
+    <p class="stat">{{ instance.memory_mb }}<span> MB</span></p>
+    <p class="help">{{ instance.cpu|cpu }} CPU</p>
+  </article>
+  <article class="card">
+    <h2>Volumen</h2>
+    <p class="stat">{% if volume_mb is none %}—{% else %}{{ volume_mb }}<span> MB</span>{% endif %}</p>
+    <p class="help mono">{{ instance.volume_name }}</p>
+  </article>
+</section>
+<p class="help">ADB permanece en la red interna de Docker, sin puerto publicado en el host.</p>
+
+<section class="card facts">
+  <h2>Configuración</h2>
+  <dl>
+    <div><dt>Imagen</dt><dd>{{ image_labels.get(instance.image, instance.image) }}</dd></div>
+    <div><dt>Placa</dt><dd>{% if instance.board_name %}{{ instance.board_name }}{% else %}sin placa{% endif %}</dd></div>
+    <div><dt>Proxy</dt><dd>{% if instance.proxy_label %}{{ instance.proxy_label }}{% else %}sin proxy{% endif %}</dd></div>
+    <div><dt>Contenedor</dt><dd class="mono">{{ instance.container_name }}</dd></div>
+    <div><dt>Pantalla</dt><dd>{{ instance.width }}×{{ instance.height }} · {{ instance.dpi }} dpi · {{ instance.fps }} fps</dd></div>
+    <div><dt>memfd</dt><dd>{% if instance.use_memfd %}activo{% else %}apagado{% endif %}</dd></div>
+    <div><dt>Creado</dt><dd>{{ instance.creator_name }} · {{ instance.created_at|hora }}</dd></div>
+    {% if instance.description %}<div><dt>Descripción</dt><dd>{{ instance.description }}</dd></div>{% endif %}
+  </dl>
+</section>
+{% if identity_rows %}
+<section class="card facts">
+  <h2>Identidad</h2>
+  <dl>
+    {% for label, value in identity_rows %}
+    <div><dt>{{ label }}</dt><dd class="mono">{{ value }}</dd></div>
+    {% endfor %}
+  </dl>
+  <p class="help"><a href="/instancias/{{ instance.id }}/editar">Editar identidad</a> · Los cambios exigen reiniciar el contenedor.</p>
+</section>
+{% elif user.role == "admin" %}
+<section class="card facts">
+  <h2>Identidad</h2>
+  <p class="help">Sin perfil personalizado. <a href="/instancias/{{ instance.id }}/editar">Definir marca y red</a>.</p>
+</section>
+{% endif %}
+
+{% if user.role == "admin" %}
+<section class="card">
+  <h2>Perfil completo</h2>
+  <p class="help">Exporta imagen, límites, pantalla e identidad. Al aplicarlo hay que reiniciar el contenedor.</p>
+  <div class="actions">
+    <a class="btn btn-ghost" href="/instancias/{{ instance.id }}/perfil.json">Exportar JSON</a>
+    <a class="btn btn-ghost" href="/perfiles">Plantillas</a>
+  </div>
+  <form method="post" action="/instancias/{{ instance.id }}/perfil/guardar" class="actions">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input name="name" maxlength="40" placeholder="nombre del perfil" value="{{ instance.name }}">
+    <button class="btn" type="submit">Guardar plantilla</button>
+  </form>
+  <form method="post" action="/instancias/{{ instance.id }}/perfil" enctype="multipart/form-data" class="actions">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <select name="profile_id">
+      <option value="">Perfil guardado</option>
+      {% for row in profiles %}
+      <option value="{{ row.id }}">{{ row.name }}</option>
+      {% endfor %}
+    </select>
+    <input type="file" name="archivo" accept="application/json,.json">
+    <button class="btn btn-ghost" type="submit">Aplicar</button>
+  </form>
+</section>
+<section class="card">
+  <h2>Copias del dispositivo</h2>
+  <p class="help">Guarda el volumen del Android (apps y datos). Restaurar exige tenerlo detenido. Se conservan 5 copias. En el servidor hace falta la imagen alpine:3.20.</p>
+  <form method="post" action="/instancias/{{ instance.id }}/copias" class="actions">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input name="label" maxlength="40" placeholder="etiqueta">
+    <button class="btn" type="submit">Crear copia</button>
+  </form>
+  {% if snapshots %}
+  <ul>
+    {% for row in snapshots %}
+    <li>
+      <strong>{{ row.label or row.filename }}</strong>
+      <span class="help">{{ row.created_at|hora }} · {{ row.size_mb }} MB</span>
+      <form method="post" action="/instancias/{{ instance.id }}/copias/{{ row.id }}/restaurar" data-confirm="¿Restaurar esta copia? El dispositivo tiene que estar detenido.">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button class="btn btn-ghost" type="submit">Restaurar</button>
+      </form>
+      <form method="post" action="/instancias/{{ instance.id }}/copias/{{ row.id }}/eliminar" data-confirm="¿Eliminar esta copia?">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button class="btn btn-ghost" type="submit">Eliminar</button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="help">Todavía no hay copias de este dispositivo.</p>
+  {% endif %}
+</section>
+{% endif %}
+<section class="card">
+  <h2>Transmisión</h2>
+  <p class="help">Con el dispositivo en línea, la pantalla grande usa un flujo JPEG continuo y acepta toque y deslizamiento. Es la vista en el navegador; un canal WebRTC con H.264 haría falta un servidor de medios aparte.</p>
+</section>
+<section class="card">
+  <h2>Registros</h2>
+  <pre class="logs" data-logs>{{ logs or "Sin registros todavía." }}</pre>
+</section>
+
+  </div>
+</div>
+<div id="deviceMenu" class="ctx is-hidden" role="menu">
+  {% if instance.is_running %}
+  <button type="button" data-submit="stopForm">Detener</button>
+  {% else %}
+  <button type="button" data-submit="startForm">Iniciar</button>
+  {% endif %}
+  <button type="button" data-submit="restartForm">Reiniciar</button>
+  <a href="/instancias/{{ instance.id }}">Editar</a>
+  <a href="/auditoria">Auditoría</a>
+  {% if user.role == "admin" %}
+  <button type="button" data-open="paramsModal">Parámetros</button>
+  <button type="button" class="danger" data-open="deleteModal">Eliminar</button>
+  {% else %}
+  <button type="button" data-open="paramsModal">Parámetros</button>
+  {% endif %}
+</div>
+
+<form id="startForm" method="post" action="/instancias/{{ instance.id }}/iniciar" hidden>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+</form>
+<form id="stopForm" method="post" action="/instancias/{{ instance.id }}/detener" hidden>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+</form>
+<form id="restartForm" method="post" action="/instancias/{{ instance.id }}/reiniciar" hidden>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+</form>
+
+<div id="paramsModal" class="modal is-hidden" role="dialog" aria-modal="true" aria-labelledby="paramsTitle">
+  <div class="modal-card">
+    <button type="button" class="modal-x" data-close aria-label="Cerrar">&times;</button>
+    <h2 id="paramsTitle">Parámetros</h2>
+    <dl class="facts">
+      <div><dt>Imagen</dt><dd>{{ image_labels.get(instance.image, instance.image) }}</dd></div>
+      <div><dt>Contenedor</dt><dd class="mono">{{ instance.container_name }}</dd></div>
+      <div><dt>Pantalla</dt><dd>{{ instance.width }}×{{ instance.height }} · {{ instance.dpi }} dpi · {{ instance.fps }} fps</dd></div>
+      <div><dt>memfd</dt><dd>{% if instance.use_memfd %}activo{% else %}apagado{% endif %}</dd></div>
+      <div><dt>Creado</dt><dd>{{ instance.creator_name }} · {{ instance.created_at|hora }}</dd></div>
+      {% if instance.description %}<div><dt>Descripción</dt><dd>{{ instance.description }}</dd></div>{% endif %}
+    </dl>
+  </div>
+</div>
+
+{% if user.role == "admin" %}
+<div id="deleteModal" class="modal is-hidden" role="dialog" aria-modal="true" aria-labelledby="deleteTitle">
+  <form class="modal-card" method="post" action="/instancias/{{ instance.id }}/eliminar">
+    <button type="button" class="modal-x" data-close aria-label="Cerrar">&times;</button>
+    <h2 id="deleteTitle">Eliminar entorno</h2>
+    <p>El volumen de datos se conserva salvo que lo marques.</p>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="check"><input type="checkbox" name="confirm" value="si" required> Confirmo que quiero eliminar este entorno</label>
+    <label class="check"><input type="checkbox" name="wipe" value="si"> Borrar también el volumen de datos</label>
+    <button class="btn btn-danger" type="submit">Eliminar entorno</button>
+  </form>
+</div>
+{% endif %}
+{% endblock %}

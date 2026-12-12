@@ -1,0 +1,14 @@
+.env
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+multipremium/build/
+multipremium/dist/
+.mypy_cache/
+data/
+panel/data/
+*.db
+.admin-password
+bootstrap-admin.txt

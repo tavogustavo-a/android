@@ -1,0 +1,19 @@
+App Android del panel tupremium androids
+=========================================
+
+Misma idea que la app del otro proyecto: DOMINIO.txt, preparar marca y COMPILAR.bat.
+La interfaz que abre es este panel (login, dispositivos, carpetas).
+
+URL publica de este panel: https://android.tupremiumm.com
+
+COMPILAR.bat lee DOMINIO.txt y deja esa URL dentro del APK.
+
+Comandos
+--------
+  cd app-android
+  py -3 scripts\prepare-branding.py
+  py -3 scripts\probar-respuesta.py
+  COMPILAR.bat
+
+APK debug, cuando haya JDK y Android SDK:
+  app\build\outputs\apk\debug\app-debug.apk

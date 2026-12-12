@@ -1,0 +1,7 @@
+# Sustituye el dominio y apunta el DNS al servidor.
+# El panel sigue ligado a 127.0.0.1:8080; Caddy es la única puerta HTTPS.
+# Con este proxy, en .env usa SESSION_SECURE=1 y TRUST_PROXY=1.
+
+android.tupremiumm.com {
+	reverse_proxy 127.0.0.1:8080
+}

@@ -1,0 +1,29 @@
+# El puerto queda en 127.0.0.1. Publícalo con HTTPS (deploy/Caddyfile)
+# o entra por un túnel SSH. Dentro del contenedor el proceso escucha en 0.0.0.0
+# porque la restricción la pone el mapeo de puertos del host.
+
+services:
+  panel:
+    build: ./panel
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"
+    env_file:
+      - .env
+    environment:
+      APP_ENV: production
+      DATA_DIR: /app/data
+    volumes:
+      - panel-data:/app/data
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /proc:/host-proc:ro
+      - /dev:/host-dev:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/salud')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  panel-data:

@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Perfiles{% endblock %}
+{% block heading %}Perfiles{% endblock %}
+{% block content %}
+<section class="card">
+  <h2>Importar perfil completo</h2>
+  <p class="help">JSON con imagen, memoria, CPU, pantalla e identidad. No incluye proxy ni datos del Android.</p>
+  <form method="post" action="/perfiles" enctype="multipart/form-data" class="actions">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="file" name="archivo" accept="application/json,.json" required>
+    <button class="btn" type="submit">Importar</button>
+  </form>
+</section>
+<section class="card">
+  <h2>Guardados</h2>
+  {% if profiles %}
+  <ul>
+    {% for row in profiles %}
+    <li>
+      <strong>{{ row.name }}</strong>
+      <a href="/perfiles/{{ row.id }}.json">Descargar</a>
+      <form method="post" action="/perfiles/{{ row.id }}/eliminar" data-confirm="¿Eliminar este perfil?">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button class="btn btn-ghost" type="submit">Eliminar</button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="help">Todavía no hay perfiles. Guarda uno desde un dispositivo o importa un JSON.</p>
+  {% endif %}
+</section>
+{% endblock %}

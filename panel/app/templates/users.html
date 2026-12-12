@@ -1,0 +1,205 @@
+{% extends "base.html" %}
+{% block title %}Usuarios{% endblock %}
+{% block heading %}Usuarios{% endblock %}
+{% block content %}
+<section class="users-page">
+  <div class="section-head">
+    <p class="help">Cada operador ve las carpetas y los dispositivos que le marques. El administrador ve todos.</p>
+    <button type="button" class="btn-blue" data-open="createUserModal">Crear usuario</button>
+  </div>
+  {% if twofa_setup %}
+  <div class="banner banner-ok" role="status">
+    <p>2FA activado para <strong>{{ twofa_setup.username }}</strong>. Agrega esta clave en la app de autenticación:</p>
+    <p class="mono">{{ twofa_setup.secret }}</p>
+    {% if twofa_setup.qr_svg %}<div class="qr-box">{{ twofa_setup.qr_svg|safe }}</div>{% endif %}
+  </div>
+  {% endif %}
+  <div class="user-list">
+    {% if not rows %}
+    <p class="help">Todavía no hay otros usuarios. El administrador del archivo de configuración no se muestra aquí.</p>
+    {% endif %}
+    {% for row in rows %}
+    <article class="user-item">
+      <div class="user-item-name">
+        <strong>{{ row.username }}</strong>
+        <span class="pill">{{ role_label(row.role) }}</span>
+        <small>{{ row.access_label }}</small>
+      </div>
+      <div class="user-item-actions">
+        <form method="post" action="/usuarios/{{ row.id }}/activo">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="active" value="{% if row.active %}{% else %}si{% endif %}">
+          <button type="submit" class="user-switch{% if row.active %} is-on{% endif %}" aria-pressed="{{ 'true' if row.active else 'false' }}" title="{% if row.active %}Activo. Clic para desactivar{% else %}Inactivo. Clic para activar{% endif %}">
+            <span class="user-switch-knob"></span>
+          </button>
+        </form>
+        <button
+          type="button"
+          class="btn-orange row-icon-btn"
+          data-edit-user
+          data-id="{{ row.id }}"
+          data-username="{{ row.username }}"
+          data-role="{{ row.role }}"
+          data-active="{{ 'si' if row.active else '' }}"
+          data-email="{{ row.email or '' }}"
+          data-twofa="{{ 'si' if row.twofa_enabled else '' }}"
+          data-devices="{{ row.device_ids_csv }}"
+          data-folders="{{ row.folder_ids_csv }}"
+          title="Editar"
+          aria-label="Editar {{ row.username }}"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4l10.5-10.5a2 2 0 0 0 0-2.8l-.2-.2a2 2 0 0 0-2.8 0L5 17v3z"/><path d="M13.5 6.5l4 4"/></svg>
+        </button>
+        <button
+          type="button"
+          class="btn-blue row-icon-btn"
+          data-edit-user
+          data-id="{{ row.id }}"
+          data-username="{{ row.username }}"
+          data-role="{{ row.role }}"
+          data-active="{{ 'si' if row.active else '' }}"
+          data-email="{{ row.email or '' }}"
+          data-twofa="{{ 'si' if row.twofa_enabled else '' }}"
+          data-devices="{{ row.device_ids_csv }}"
+          data-folders="{{ row.folder_ids_csv }}"
+          title="Dispositivos"
+          aria-label="Dispositivos de {{ row.username }}"
+        >Dispositivos</button>
+        <button
+          type="button"
+          class="btn-red row-icon-btn"
+          data-delete-user
+          data-id="{{ row.id }}"
+          data-username="{{ row.username }}"
+          title="Eliminar"
+          aria-label="Eliminar {{ row.username }}"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16"/><path d="M9 7V5h6v2"/><path d="M8 7l1 13h6l1-13"/></svg>
+        </button>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+</section>
+
+<div id="createUserModal" class="modal{% if open_modal != 'crear' %} is-hidden{% endif %}" role="dialog" aria-modal="true" aria-labelledby="createUserTitle">
+  <form class="modal-card" method="post" action="/usuarios">
+    <button type="button" class="modal-x" data-close aria-label="Cerrar">&times;</button>
+    <h2 id="createUserTitle">Crear usuario</h2>
+    {% if open_modal == 'crear' and errors %}
+    <div class="banner banner-error" role="alert"><ul>{% for error in errors %}<li>{{ error }}</li>{% endfor %}</ul></div>
+    {% endif %}
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="field-only">
+      <input name="username" value="{{ form.username }}" autocomplete="off" required placeholder="usuario" aria-label="usuario">
+    </label>
+    <label class="field-only">
+      <span class="password-wrap">
+        <input type="password" name="password" autocomplete="new-password" required minlength="10" placeholder="clave" aria-label="clave">
+        {% include "_eye.html" %}
+      </span>
+    </label>
+    <label class="field-only">
+      <input type="email" name="email" value="{{ form.email or '' }}" autocomplete="email" placeholder="correo opcional" aria-label="correo opcional">
+    </label>
+    <label class="check"><input type="checkbox" name="twofa" value="si"> Activar 2FA (opcional)</label>
+    <label class="field-only">
+      <select name="role" aria-label="rol">
+        <option value="operator" {% if form.role != 'admin' %}selected{% endif %}>rol operador</option>
+        <option value="admin" {% if form.role == 'admin' %}selected{% endif %}>rol administrador</option>
+      </select>
+    </label>
+    <fieldset data-operator-only {% if form.role == 'admin' %}hidden{% endif %}>
+      <legend>Carpetas que puede ver</legend>
+      {% if folders %}
+      {% for folder in folders %}
+      <label class="check"><input type="checkbox" name="folder_ids" value="{{ folder.id }}" {% if folder.id in form.folder_ids %}checked{% endif %}> {{ folder.name }}</label>
+      {% endfor %}
+      {% else %}
+      <p class="help">Todavía no hay carpetas.</p>
+      {% endif %}
+    </fieldset>
+    <fieldset data-operator-only {% if form.role == 'admin' %}hidden{% endif %}>
+      <legend>Dispositivos que puede usar</legend>
+      {% if instances %}
+      {% for inst in instances %}
+      <label class="check"><input type="checkbox" name="device_ids" value="{{ inst.id }}" {% if inst.id in form.device_ids %}checked{% endif %}> {{ inst.name }}</label>
+      {% endfor %}
+      {% else %}
+      <p class="help">Todavía no hay dispositivos para asignar.</p>
+      {% endif %}
+    </fieldset>
+    <div class="modal-actions">
+      <button type="button" class="btn-red" data-close>Cancelar</button>
+      <button type="submit" class="btn-green">Guardar</button>
+    </div>
+  </form>
+</div>
+
+<div id="editUserModal" class="modal{% if open_modal != 'editar' %} is-hidden{% endif %}" role="dialog" aria-modal="true" aria-labelledby="editUserTitle">
+  <form class="modal-card" method="post" action="/usuarios/{{ form.user_id or 0 }}/editar">
+    <button type="button" class="modal-x" data-close aria-label="Cerrar">&times;</button>
+    <h2 id="editUserTitle">Editar {{ form.username }}</h2>
+    {% if open_modal == 'editar' and errors %}
+    <div class="banner banner-error" role="alert"><ul>{% for error in errors %}<li>{{ error }}</li>{% endfor %}</ul></div>
+    {% endif %}
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="devices_sent" value="si">
+    <label class="field-only">
+      <span class="password-wrap">
+        <input type="password" name="password" placeholder="clave" aria-label="clave" autocomplete="new-password">
+        {% include "_eye.html" %}
+      </span>
+    </label>
+    <label class="field-only">
+      <input type="email" name="email" data-edit-email value="{{ form.email or '' }}" autocomplete="email" placeholder="correo opcional" aria-label="correo opcional">
+    </label>
+    <label class="check"><input type="checkbox" name="twofa" value="si" data-edit-twofa {% if form.twofa == 'si' %}checked{% endif %}> Activar 2FA (opcional)</label>
+    <label class="field-only">
+      <select name="role" data-edit-role aria-label="rol">
+        <option value="operator" {% if form.role != 'admin' %}selected{% endif %}>rol operador</option>
+        <option value="admin" {% if form.role == 'admin' %}selected{% endif %}>rol administrador</option>
+      </select>
+    </label>
+    <label class="check"><input type="checkbox" name="active" value="si" data-edit-active {% if form.active == 'si' %}checked{% endif %}> Activo</label>
+    <fieldset data-operator-only {% if form.role == 'admin' %}hidden{% endif %}>
+      <legend>Carpetas que puede ver</legend>
+      {% if folders %}
+      {% for folder in folders %}
+      <label class="check"><input type="checkbox" name="folder_ids" value="{{ folder.id }}" data-edit-folder {% if folder.id in form.folder_ids %}checked{% endif %}> {{ folder.name }}</label>
+      {% endfor %}
+      {% else %}
+      <p class="help">Todavía no hay carpetas.</p>
+      {% endif %}
+    </fieldset>
+    <fieldset data-operator-only {% if form.role == 'admin' %}hidden{% endif %}>
+      <legend>Dispositivos que puede usar</legend>
+      {% if instances %}
+      {% for inst in instances %}
+      <label class="check"><input type="checkbox" name="device_ids" value="{{ inst.id }}" data-edit-device {% if inst.id in form.device_ids %}checked{% endif %}> {{ inst.name }}</label>
+      {% endfor %}
+      {% else %}
+      <p class="help">Todavía no hay dispositivos para asignar.</p>
+      {% endif %}
+    </fieldset>
+    <div class="modal-actions">
+      <button type="button" class="btn-red" data-close>Cancelar</button>
+      <button type="submit" class="btn-green">Guardar</button>
+    </div>
+  </form>
+</div>
+
+<div id="deleteUserModal" class="modal is-hidden" role="dialog" aria-modal="true" aria-labelledby="deleteUserTitle">
+  <form class="modal-card" method="post" action="/usuarios/0/eliminar">
+    <button type="button" class="modal-x" data-close aria-label="Cerrar">&times;</button>
+    <h2 id="deleteUserTitle">Eliminar usuario</h2>
+    <p>Se quita <strong data-delete-name></strong> y pierde el acceso a los dispositivos.</p>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="confirm" value="si">
+    <div class="modal-actions">
+      <button type="button" class="btn-blue" data-close>Cancelar</button>
+      <button type="submit" class="btn-red">Eliminar</button>
+    </div>
+  </form>
+</div>
+{% endblock %}
