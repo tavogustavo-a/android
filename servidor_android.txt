@@ -37,22 +37,7 @@ cd /home/android/android
 ``````````````````````````````````````````````````````````
 nano /home/android/android/.env
 ``````````````````````````````````````````````````````````
-APP_ENV=production
-ADMIN_USERNAME=android
-ADMIN_PASSWORD=14646
-SESSION_SECRET=6xHDtrqI-nVHtcyGxfOb-QKd6ULgD4XpPt3SgqE5jjdnLA0visW2C4cuSY5rqN43
-SESSION_SECURE=1
-TRUST_PROXY=1
-MAX_INSTANCES=50
-SMTP_HOST=smtp.gmail.com
-SMTP_PORT=465
-SMTP_USER=tupremium.com@gmail.com
-SMTP_PASSWORD=slvn xphm addw hypg
-SMTP_FROM=tupremium.com@gmail.com
-PANEL_PUBLIC_URL=https://android.tupremiumm.com
-MULTIPREMIUM_TOKEN=nn9Gm-mDuEVwpH9_Eldx-QxGCYs_QT3ap4lyRx6NPzg
-BACKUP_INTERVAL_HOURS=24
-BACKUP_KEEP=14
+
 ``````````````````````````````````````````````````````````
 sudo chmod 640 /home/android/android/.env
 sudo chown android:www-data /home/android/android/.env
@@ -68,7 +53,7 @@ sudo chown -R android:www-data /home/android/android
 cd /home/android/android
 docker compose up -d --build
 docker compose ps
-curl -s http://127.0.0.1:8080/salud
+curl -s http://127.0.0.1:8081/salud
 ``````````````````````````````````````````````````````````
 ## 6. Nginx del subdominio (no toca los otros sitios)
 sudo tee /etc/nginx/sites-available/android.conf > /dev/null <<EOF
@@ -85,7 +70,7 @@ server {
     }
 
     location / {
-        proxy_pass http://127.0.0.1:8080;
+        proxy_pass http://127.0.0.1:8081;
         proxy_http_version 1.1;
         proxy_set_header Host \$host;
         proxy_set_header X-Real-IP \$remote_addr;
