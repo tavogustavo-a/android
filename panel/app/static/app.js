@@ -357,7 +357,8 @@
     }
 
     function stopScreen() {
-      if (timer) window.clearInterval(timer);
+      root._loop = false;
+      if (timer) window.clearTimeout(timer);
       timer = null;
       if (image.getAttribute("data-stream") === "1") image.removeAttribute("src");
       image.hidden = true;
@@ -372,28 +373,47 @@
       };
     }
 
+    function showBoot(state) {
+      image.hidden = true;
+      var misses = (root._bootMisses || 0) + 1;
+      root._bootMisses = misses;
+      var pct = Math.min(85, 8 + Math.round(misses * 77 / 40));
+      var bootLabel = root.querySelector("[data-boot-label]");
+      var bootFill = root.querySelector("[data-boot-fill]");
+      var bootPct = root.querySelector("[data-boot-pct]");
+      var label = "Preparando la pantalla…";
+      if (state === "booting" || misses > 3) {
+        label = "Android está arrancando. La imagen sale cuando termina el inicio.";
+      }
+      if (state === "busy" || state === "timeout") {
+        label = "Hay una captura en curso. El panel espera esa y no lanza otra.";
+      }
+      if (misses > 24) {
+        label = "La pantalla no responde. Reinicia el entorno desde el panel. stop dentro del contenedor apaga Android.";
+      }
+      if (bootLabel) bootLabel.textContent = label;
+      if (bootFill) bootFill.style.width = pct + "%";
+      if (bootPct) bootPct.textContent = pct + "%";
+    }
+
     function paint() {
       if (root.getAttribute("data-running") !== "si") {
         stopScreen();
         return;
       }
-      fetch("/instancias/" + id + "/pantalla", { cache: "no-store" })
-        .then(function (response) { return response.ok ? response.blob() : null; })
-        .then(function (blob) {
-          if (root.getAttribute("data-running") !== "si") return;
+      var ctrl = new AbortController();
+      var killer = window.setTimeout(function () { ctrl.abort(); }, 12000);
+      fetch("/instancias/" + id + "/pantalla", { cache: "no-store", signal: ctrl.signal })
+        .then(function (response) {
+          var state = response.headers.get("x-screen-state") || "";
+          if (!response.ok) return { blob: null, state: state };
+          return response.blob().then(function (blob) { return { blob: blob, state: state }; });
+        })
+        .then(function (payload) {
+          if (!payload || root.getAttribute("data-running") !== "si") return;
+          var blob = payload.blob;
           if (!blob || !blob.size) {
-            image.hidden = true;
-            var misses = (root._bootMisses || 0) + 1;
-            root._bootMisses = misses;
-            var pct = Math.min(85, 8 + Math.round(misses * 77 / 180));
-            var bootLabel = root.querySelector("[data-boot-label]");
-            var bootFill = root.querySelector("[data-boot-fill]");
-            var bootPct = root.querySelector("[data-boot-pct]");
-            if (misses > 180 && bootLabel) {
-              bootLabel.textContent = "El contenedor está encendido, pero Android no abre la pantalla. En el servidor falta Binder.";
-            }
-            if (bootFill) bootFill.style.width = pct + "%";
-            if (bootPct) bootPct.textContent = pct + "%";
+            showBoot(payload.state || "");
             return;
           }
           root._bootMisses = 0;
@@ -403,13 +423,23 @@
           if (previous) URL.revokeObjectURL(previous);
           previous = next;
         })
-        .catch(function () { image.hidden = true; });
+        .catch(function () {
+          if (root.getAttribute("data-running") === "si") showBoot("timeout");
+        })
+        .finally(function () {
+          window.clearTimeout(killer);
+          if (root._loop && root.getAttribute("data-running") === "si") {
+            timer = window.setTimeout(paint, 800);
+          } else {
+            root._loop = false;
+          }
+        });
     }
 
     function startScreen() {
-      if (timer || root.getAttribute("data-running") !== "si") return;
+      if (root._loop || root.getAttribute("data-running") !== "si") return;
+      root._loop = true;
       paint();
-      timer = window.setInterval(paint, 1000);
     }
 
     root._setScreen = function (running) {

@@ -36,6 +36,30 @@ BINDER_PATHS = (
     Path("/host-dev/vndbinder"),
     Path("/host-dev/binderfs"),
 )
+# Una captura colgada no puede ocupar el worker del panel ni encadenar otra.
+SCREEN_JOIN_SEC = 8
+
+
+def guest_argv(args: list[str], seconds: int) -> list[str]:
+    """Corta el comando dentro de Android si surfaceflinger no contesta."""
+    return ["/system/bin/toybox", "timeout", "-s", "9", str(int(seconds)), *args]
+
+
+def exec_output(result) -> tuple[int | None, bytes]:
+    code = getattr(result, "exit_code", None)
+    output = getattr(result, "output", None)
+    if isinstance(result, tuple):
+        code, output = result[0], result[1]
+    if isinstance(output, tuple):
+        output = output[0] or b""
+    if not isinstance(output, (bytes, bytearray)):
+        output = b""
+    return code, bytes(output)
+
+
+def boot_completed(output: bytes) -> bool:
+    lines = [line.strip() for line in output.decode("utf-8", "replace").splitlines() if line.strip()]
+    return bool(lines) and lines[-1] == "1"
 
 
 class DockerOpError(Exception):
@@ -252,6 +276,9 @@ class DockerService:
         self._down_message = ""
         self._frame_lock = threading.Lock()
         self._frames: dict[str, tuple[float, bytes]] = {}
+        self._workers: dict[str, threading.Thread] = {}
+        self._inflight: set[str] = set()
+        self._screen_state: dict[str, str] = {}
 
     def connect(self):
         if time.time() < self._down_until:
@@ -428,39 +455,85 @@ class DockerService:
                     raise DockerOpError(clean_error(exc)) from exc
         return "ok"
 
+    def screen_state(self, instance) -> str:
+        return self._screen_state.get(instance.container_name, "booting")
+
+    def _release_capture(self, name: str) -> None:
+        with self._frame_lock:
+            self._inflight.discard(name)
+            self._workers.pop(name, None)
+
+    def _remember_state(self, name: str, state: str) -> None:
+        with self._frame_lock:
+            self._screen_state[name] = state
+
     def screencap(self, instance) -> bytes | None:
         assert_identity(instance)
+        name = instance.container_name
         now = time.time()
         with self._frame_lock:
-            cached = self._frames.get(instance.container_name)
+            cached = self._frames.get(name)
             if cached and now - cached[0] < 0.25:
+                self._screen_state[name] = "ready"
                 return cached[1]
+            if name in self._inflight:
+                self._screen_state[name] = "busy"
+                return None
+            self._inflight.add(name)
         try:
             client = self.connect()
-            container = client.containers.get(instance.container_name)
+            container = client.containers.get(name)
         except (DockerOpError, NotFound):
+            self._release_capture(name)
+            self._remember_state(name, "down")
             return None
         if not is_ours(container) or container.status != "running":
+            self._release_capture(name)
+            self._remember_state(name, "down")
             return None
-        try:
-            result = container.exec_run(["screencap", "-p"], demux=False)
-        except APIError:
-            return None
-        code = getattr(result, "exit_code", None)
-        output = getattr(result, "output", None)
-        if isinstance(result, tuple):
-            code, output = result[0], result[1]
-        if isinstance(output, tuple):
-            output = output[0] or b""
-        if not isinstance(output, (bytes, bytearray)):
-            return None
-        start = output.find(b"\x89PNG")
-        if code not in (0, None) or start < 0:
-            return None
-        frame = bytes(output[start:])
+
+        box: dict = {}
+
+        def work() -> None:
+            try:
+                probe = container.exec_run(guest_argv(["getprop", "sys.boot_completed"], 3), demux=False)
+                code, output = exec_output(probe)
+                if code == 127:
+                    probe = container.exec_run(["getprop", "sys.boot_completed"], demux=False)
+                    code, output = exec_output(probe)
+                if not boot_completed(output):
+                    box["state"] = "booting"
+                    return
+                result = container.exec_run(guest_argv(["screencap", "-p"], SCREEN_JOIN_SEC), demux=False)
+                code, output = exec_output(result)
+                if code == 127:
+                    result = container.exec_run(["screencap", "-p"], demux=False)
+                    code, output = exec_output(result)
+                start = output.find(b"\x89PNG")
+                if code not in (0, None) or start < 0:
+                    box["state"] = "timeout" if code not in (0, None) else "empty"
+                    return
+                frame = output[start:]
+                with self._frame_lock:
+                    self._frames[name] = (time.time(), frame)
+                box["frame"] = frame
+                box["state"] = "ready"
+            except APIError:
+                box["state"] = "down"
+            finally:
+                self._release_capture(name)
+
+        thread = threading.Thread(target=work, name=f"screen-{name}", daemon=True)
         with self._frame_lock:
-            self._frames[instance.container_name] = (time.time(), frame)
-        return frame
+            self._workers[name] = thread
+        thread.start()
+        thread.join(SCREEN_JOIN_SEC)
+        if thread.is_alive():
+            self._remember_state(name, box.get("state") or "busy")
+            return None
+        state = box.get("state", "empty")
+        self._remember_state(name, state)
+        return box.get("frame")
 
     def tap(self, instance, x: int, y: int) -> None:
         assert_identity(instance)

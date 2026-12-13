@@ -256,6 +256,69 @@ def test_start_does_not_publish_ports(monkeypatch):
     assert all(not part.startswith("ro.") for part in command)
 
 
+def test_screencap_waits_for_boot_and_does_not_stack(monkeypatch):
+    import threading
+
+    from app import docker_manager
+
+    calls = []
+    release = threading.Event()
+
+    class Container:
+        status = "running"
+        labels = {"managed-by": "android-panel"}
+
+        def exec_run(self, cmd, demux=False):
+            calls.append(list(cmd))
+            if "getprop" in cmd:
+                return SimpleNamespace(exit_code=0, output=b"\n")
+            release.wait(1)
+            return SimpleNamespace(exit_code=0, output=b"\x89PNG\r\n\x1a\nxx")
+
+    class Client:
+        class containers:
+            @staticmethod
+            def get(name):
+                return Container()
+
+    service = DockerService()
+    monkeypatch.setattr(service, "connect", lambda: Client())
+    monkeypatch.setattr(docker_manager, "SCREEN_JOIN_SEC", 0.2)
+    inst = sample_instance()
+    assert service.screencap(inst) is None
+    assert service.screen_state(inst) == "booting"
+    assert calls and "screencap" not in calls[0]
+
+    calls.clear()
+
+    class Ready(Container):
+        def exec_run(self, cmd, demux=False):
+            calls.append(list(cmd))
+            if "getprop" in cmd:
+                return SimpleNamespace(exit_code=0, output=b"1\n")
+            release.wait(1)
+            return SimpleNamespace(exit_code=0, output=b"\x89PNG\r\n\x1a\nxx")
+
+    class ReadyClient:
+        class containers:
+            @staticmethod
+            def get(name):
+                return Ready()
+
+    monkeypatch.setattr(service, "connect", lambda: ReadyClient())
+    assert service.screencap(inst) is None
+    assert service.screen_state(inst) == "busy"
+    assert service.screencap(inst) is None
+    assert sum(1 for cmd in calls if "screencap" in cmd) == 1
+    release.set()
+    for _ in range(20):
+        if inst.container_name not in service._inflight:
+            break
+        threading.Event().wait(0.05)
+    frame = service.screencap(inst)
+    assert frame is not None and frame.startswith(b"\x89PNG")
+
+
 def test_scripts_keep_adb_off_the_public_internet():
     diagnostic = (ROOT / "scripts" / "diagnostico.sh").read_text(encoding="utf-8").lower()
     for forbidden in ("apt-get", "modprobe", "docker run", "mkfs", "chmod"):

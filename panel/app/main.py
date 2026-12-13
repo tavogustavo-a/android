@@ -2611,9 +2611,12 @@ def pantalla(
 ):
     instance = get_allowed_instance(db, user, instance_id)
     frame = request.app.state.docker.screencap(instance)
+    state_fn = getattr(request.app.state.docker, "screen_state", None)
+    state = state_fn(instance) if state_fn else ("ready" if frame else "booting")
+    headers = {"Cache-Control": "no-store", "X-Screen-State": state or "booting"}
     if not frame:
-        return Response(status_code=204)
-    return Response(content=frame, media_type="image/png", headers={"Cache-Control": "no-store"})
+        return Response(status_code=204, headers=headers)
+    return Response(content=frame, media_type="image/png", headers=headers)
 
 
 @router.post("/instancias/{instance_id}/toque")
