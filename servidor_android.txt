@@ -19,11 +19,16 @@ sudo usermod -aG docker android
 sudo ss -ltnp | grep docker
 ## Cierra la sesión y entra como android antes del paso 5.
 ``````````````````````````````````````````````````````````
-## 1.2 Binder – sin esto el Android no arranca
+## 1.2 Binder – sin esto el Android no muestra pantalla
+## En Ubuntu 24.04 el módulo no crea /dev/binder. Hay que montar binderfs.
 sudo modprobe binder_linux devices="binder,hwbinder,vndbinder"
-ls -d /dev/binder /dev/hwbinder /dev/vndbinder
+sudo mkdir -p /dev/binderfs
+sudo mount -t binder binder /dev/binderfs
+ls /dev/binderfs
 echo "binder_linux" | sudo tee /etc/modules-load.d/binder.conf
 echo 'options binder_linux devices="binder,hwbinder,vndbinder"' | sudo tee /etc/modprobe.d/binder.conf
+grep -q '/dev/binderfs' /etc/fstab || echo 'binder /dev/binderfs binder defaults 0 0' | sudo tee -a /etc/fstab
+## Después de montar, reinicia el dispositivo desde el panel.
 ``````````````````````````````````````````````````````````
 ## 2. Clonar proyecto
 ## Entra con el usuario android.

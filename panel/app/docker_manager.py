@@ -30,6 +30,7 @@ BINDER_PATHS = (
     Path("/dev/hwbinder"),
     Path("/dev/vndbinder"),
     Path("/dev/binderfs"),
+    Path("/dev/binderfs/binder"),
     Path("/host-dev/binder"),
     Path("/host-dev/hwbinder"),
     Path("/host-dev/vndbinder"),
