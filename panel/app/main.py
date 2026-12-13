@@ -2671,9 +2671,11 @@ def init_app_state(app: FastAPI, settings) -> None:
     if settings.env == "test":
         app.state.PlayerSession = session_factory
     else:
-        player_dir = Path(__file__).resolve().parents[2] / "multipremium" / "data"
-        player_dir.mkdir(parents=True, exist_ok=True)
-        player_url = f"sqlite:///{(player_dir / 'dispositivos.db').as_posix()}"
+        player_file = settings.data_dir / "dispositivos.db"
+        legacy = Path(__file__).resolve().parents[2] / "multipremium" / "data" / "dispositivos.db"
+        if not player_file.exists() and legacy.is_file():
+            player_file.write_bytes(legacy.read_bytes())
+        player_url = f"sqlite:///{player_file.as_posix()}"
         _player_engine, player_factory = create_session_factory(player_url)
         app.state.PlayerEngine = _player_engine
         app.state.PlayerSession = player_factory
