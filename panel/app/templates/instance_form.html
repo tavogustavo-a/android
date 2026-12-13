@@ -19,9 +19,9 @@
       {% if editing %}
       <input id="nombre-entorno" name="nombre_visible" value="{{ form.name }}" disabled>
       {% else %}
-      <input name="name" value="{{ form.name }}" required maxlength="32" autocapitalize="none" spellcheck="false" pattern="[A-Za-z][A-Za-z0-9-]{1,30}[A-Za-z0-9]">
+      <input name="name" value="{{ form.name }}" required maxlength="64" spellcheck="false">
       {% endif %}
-      <span class="help">Minúsculas, números y guiones. Pasa a ser el nombre del contenedor.</span>
+      <span class="help">Cualquier nombre. No se puede repetir: «a» y «A» cuentan como el mismo.</span>
     </label>
     {% if not editing %}
     <label class="span-2">Carpeta

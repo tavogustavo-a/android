@@ -110,14 +110,12 @@ def _parse_int(raw: str, label: str, low: int, high: int, errors: list[str]) -> 
 def parse_instance_form(form: dict, *, fixed_name: str | None = None) -> tuple[InstanceSpec | None, list[str]]:
     errors: list[str] = []
     if fixed_name is None:
-        name = (form.get("name") or "").strip().lower()
-        if not NAME_RE.fullmatch(name):
-            errors.append(
-                "El nombre usa minúsculas, números y guiones, de 3 a 32 caracteres, y empieza por una letra."
-            )
+        name = " ".join((form.get("name") or "").split())
+        if not name or len(name) > 64:
+            errors.append("Escribe un nombre de hasta 64 caracteres.")
     else:
         name = fixed_name
-        if not NAME_RE.fullmatch(name):
+        if not str(name).strip():
             errors.append("El nombre guardado del entorno no es válido.")
 
     image = (form.get("image") or "").strip()

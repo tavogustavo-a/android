@@ -41,16 +41,30 @@ class DockerOpError(Exception):
     pass
 
 
+def device_slug(name: str) -> str:
+    import unicodedata
+
+    text = unicodedata.normalize("NFKD", name or "")
+    text = "".join(ch for ch in text if not unicodedata.combining(ch))
+    text = text.lower()
+    slug = re.sub(r"[^a-z0-9]+", "-", text).strip("-")[:30]
+    if not slug:
+        slug = "equipo"
+    if not slug[0].isalpha():
+        slug = f"e{slug}"[:30]
+    return slug
+
+
 def expected_container_name(name: str) -> str:
-    return f"redroid-{name}"
+    return f"redroid-{device_slug(name)}"
 
 
 def expected_volume_name(name: str) -> str:
-    return f"redroid-data-{name}"
+    return f"redroid-data-{device_slug(name)}"
 
 
 def proxy_container_name(name: str) -> str:
-    return f"redroid-proxy-{name}"
+    return f"redroid-proxy-{device_slug(name)}"
 
 
 def proxy_forward_url(proxy) -> str:
@@ -73,7 +87,7 @@ def sidecar_run_kwargs(instance, proxy) -> dict:
         "image": GOST_IMAGE,
         "entrypoint": ["gost"],
         "command": ["-L", f"http://:{SIDECAR_PORT}", "-F", proxy_forward_url(proxy)],
-        "name": proxy_container_name(instance.name),
+        "name": proxy_container_name(instance.container_name.removeprefix("redroid-")),
         "detach": True,
         "network": NETWORK,
         "labels": {
@@ -744,7 +758,7 @@ class DockerService:
 
     def _remove_sidecar(self, client, instance) -> None:
         try:
-            sidecar = client.containers.get(proxy_container_name(instance.name))
+            sidecar = client.containers.get(proxy_container_name(instance.container_name.removeprefix("redroid-")))
         except NotFound:
             return
         if (sidecar.labels or {}).get("managed-by") != MANAGED_BY:

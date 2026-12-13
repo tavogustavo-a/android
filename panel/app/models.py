@@ -72,7 +72,7 @@ class Instance(Base):
     folder_id: Mapped[int | None] = mapped_column(ForeignKey("folders.id"), nullable=True)
     proxy_id: Mapped[int | None] = mapped_column(ForeignKey("proxies.id"), nullable=True)
     board_id: Mapped[int | None] = mapped_column(ForeignKey("boards.id"), nullable=True)
-    name: Mapped[str] = mapped_column(String(32), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     container_name: Mapped[str] = mapped_column(String(48), unique=True)
     volume_name: Mapped[str] = mapped_column(String(64), unique=True)
     image: Mapped[str] = mapped_column(String(160))

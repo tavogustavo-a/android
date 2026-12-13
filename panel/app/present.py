@@ -21,6 +21,7 @@ STATUS_LABELS = {
 DB_STATUS_LABELS = {
     "detenida": "detenida",
     "en_ejecucion": "en ejecución",
+    "iniciando": "iniciando",
     "error": "error",
 }
 
@@ -131,12 +132,17 @@ def apply_runtime(instances, snap: dict) -> int:
     docker_ok = bool(snap.get("ok"))
     running = 0
     for inst in instances:
+        inst.is_booting = False
         if docker_ok:
             info = runtime.get(inst.container_name)
             status = info["status"] if info else "missing"
             inst.runtime_status = status
             inst.runtime_label = STATUS_LABELS.get(status, status)
             inst.is_running = status == "running"
+            if not inst.is_running and inst.status == "iniciando":
+                inst.runtime_status = "starting"
+                inst.runtime_label = "iniciando"
+                inst.is_booting = True
         else:
             inst.runtime_status = "error" if inst.status == "error" else inst.status
             inst.runtime_label = DB_STATUS_LABELS.get(inst.status, inst.status)

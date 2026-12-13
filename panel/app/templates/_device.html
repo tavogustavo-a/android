@@ -1,7 +1,7 @@
 <article class="device{% if not instance.is_running %} is-offline{% endif %}" data-name="{{ instance.name }}">
   <div class="device-meta">
     <a href="/instancias/{{ instance.id }}"><span class="dot {% if instance.is_running %}on{% else %}off{% endif %}"></span><span>{{ instance.name }}</span></a>
-    <time>{% if instance.is_running %}en línea{% else %}fuera de línea{% endif %}</time>
+    <time>{% if instance.is_running %}en línea{% elif instance.is_booting %}iniciando{% else %}fuera de línea{% endif %}</time>
     <button
       type="button"
       class="gear"
@@ -18,11 +18,16 @@
     </button>
   </div>
   {% if large %}
-  <div class="phone phone-lg" data-camera data-live="{{ instance.id }}" data-running="{{ 'si' if instance.is_running else '' }}">
+  <div class="phone phone-lg" data-camera data-live="{{ instance.id }}" data-running="{{ 'si' if instance.is_running or instance.is_booting else '' }}">
     <span class="bezel">
       <span class="screen">
         <img class="live-screen" alt="" hidden>
-        <span class="boot-note">Preparando la pantalla…</span>
+        <span class="boot-note">
+          <span class="power-spin" aria-hidden="true"></span>
+          <span data-boot-label>Preparando la pantalla…</span>
+          <span class="boot-bar" aria-hidden="true"><span data-boot-fill></span></span>
+          <span data-boot-pct>8%</span>
+        </span>
         <video class="camera-view" playsinline autoplay muted hidden></video>
         <span class="statusbar"><span>12:30</span><span class="signals"></span></span>
         <span class="gsearch">Google</span>

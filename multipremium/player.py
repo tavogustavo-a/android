@@ -146,7 +146,7 @@ def escritorio_crear(
     spec, errors = parse_instance_form(form)
     identity, id_errors = parse_identity_form(form)
     errors.extend(id_errors)
-    if spec and db.scalar(select(Instance).where(Instance.name == spec.name)):
+    if spec and db.scalar(select(Instance).where(func.lower(Instance.name) == spec.name.lower())):
         errors.append("Ya existe un entorno con ese nombre.")
         spec = None
     if spec is None or identity is None:
@@ -213,7 +213,7 @@ def escritorio_editar(
         if instance.container_created:
             errors.append("El nombre ya no se puede cambiar porque el Android ya se creó.")
             spec = None
-        elif db.scalar(select(Instance).where(Instance.name == spec.name, Instance.id != instance.id)):
+        elif db.scalar(select(Instance).where(func.lower(Instance.name) == spec.name.lower(), Instance.id != instance.id)):
             errors.append("Ya existe un entorno con ese nombre.")
             spec = None
     if spec is None:

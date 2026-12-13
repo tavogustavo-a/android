@@ -528,11 +528,28 @@ body:not(.nav-open) .nav-label {
   inset: 0;
   z-index: 2;
   place-items: center;
-  padding: 12px;
+  align-content: center;
+  gap: 10px;
+  padding: 16px;
   text-align: center;
   color: #d5e4f2;
   background: #1a2430;
   font-size: 13px;
+}
+.boot-note .power-spin { width: 36px; height: 36px; }
+.boot-bar {
+  width: min(140px, 80%);
+  height: 8px;
+  border-radius: 99px;
+  background: rgba(22, 58, 102, .45);
+  overflow: hidden;
+}
+.boot-bar span {
+  display: block;
+  height: 100%;
+  width: 8%;
+  border-radius: inherit;
+  background: #1a4f86;
 }
 .phone-lg[data-running="si"]:has(.live-screen[hidden]) .boot-note { display: grid; }
 .phone-lg[data-running="si"]:has(.live-screen[hidden]) .statusbar,

@@ -435,6 +435,44 @@ def bind_guest_proxy(db: Session, instance: Instance) -> None:
     instance.guest_proxy = db.get(Proxy, instance.proxy_id) if instance.proxy_id else None
 
 
+def run_power_job(factory, docker, user_id: int | None, instance_id: int, action: str) -> None:
+    db = factory()
+    try:
+        instance = db.get(Instance, instance_id)
+        if instance is None:
+            return
+        user = db.get(User, user_id) if user_id else None
+        bind_guest_proxy(db, instance)
+        verbs = {
+            "start": (docker.start, "en_ejecucion", "instancia_iniciar"),
+            "restart": (docker.restart, "en_ejecucion", "instancia_reiniciar"),
+        }
+        function, status, audit_action = verbs[action]
+        try:
+            function(instance)
+        except DockerOpError as exc:
+            message = str(exc)
+            if "no está disponible" in message and not instance.container_created:
+                instance.status = "detenida"
+                instance.last_error = ""
+            else:
+                instance.status = "error"
+                instance.last_error = message[:500]
+            instance.container_created = bool(instance.container_created or docker.owns_container(instance))
+            instance.updated_at = utcnow()
+            add_audit(db, user, "instancia_error", instance.name, message)
+            db.commit()
+            return
+        instance.status = status
+        instance.last_error = ""
+        instance.container_created = True
+        instance.updated_at = utcnow()
+        add_audit(db, user, audit_action, instance.name, "")
+        db.commit()
+    finally:
+        db.close()
+
+
 def change_power(request: Request, db: Session, user: User, instance: Instance, action: str):
     bind_guest_proxy(db, instance)
     docker = request.app.state.docker
@@ -449,6 +487,22 @@ def change_power(request: Request, db: Session, user: User, instance: Instance, 
         if blocked:
             flash(request, blocked, "warn")
             return redirect(f"/instancias/{instance.id}")
+        instance.status = "iniciando"
+        instance.last_error = ""
+        instance.updated_at = utcnow()
+        db.commit()
+        job_args = (request.app.state.PlayerSession, docker, user.id if user else None, instance.id, action)
+        if request.app.state.settings.env == "test":
+            run_power_job(*job_args)
+        else:
+            threading.Thread(
+                target=run_power_job,
+                args=job_args,
+                name=f"power-{instance.id}",
+                daemon=True,
+            ).start()
+        flash(request, "Está arrancando en segundo plano. Puedes seguir usando el panel.", "ok")
+        return redirect(f"/instancias/{instance.id}")
     try:
         function(instance)
     except DockerOpError as exc:
@@ -1179,7 +1233,10 @@ def create_instance(
         if fit:
             errors.append(fit)
             spec = None
-    if spec and db.scalar(select(Instance).where(Instance.name == spec.name)):
+    if spec and db.scalar(select(Instance).where(func.lower(Instance.name) == spec.name.lower())):
+        errors.append("Ya existe un entorno con ese nombre.")
+        spec = None
+    if spec and db.scalar(select(Instance).where(Instance.container_name == expected_container_name(spec.name))):
         errors.append("Ya existe un entorno con ese nombre.")
         spec = None
     count = db.scalar(select(func.count()).select_from(Instance)) or 0

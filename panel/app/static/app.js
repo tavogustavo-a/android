@@ -158,7 +158,6 @@
     layer.hidden = false;
   }
   function postAction(url) {
-    if (powerKind(url)) showPowerWait(powerKind(url));
     var form = document.createElement("form");
     form.method = "post";
     form.action = url;
@@ -329,7 +328,6 @@
         var form = document.getElementById(button.getAttribute("data-submit"));
         if (!form) return;
         var kind = powerKind(form.getAttribute("action") || "");
-        if (kind) showPowerWait(kind);
         form.submit();
       });
     });
@@ -337,11 +335,14 @@
 
   document.addEventListener("submit", function (event) {
     var form = event.target;
-    if (!form || !form.getAttribute) return;
+    if (!form || form.tagName !== "FORM") return;
     var kind = powerKind(form.getAttribute("action") || "");
-    if (kind) showPowerWait(kind);
+    if (!kind) return;
+    event.preventDefault();
+    var body = new FormData(form);
+    fetch(form.action, { method: "POST", body: body, credentials: "same-origin" })
+      .finally(function () { window.location.reload(); });
   }, true);
-  });
 
   document.querySelectorAll("[data-live]").forEach(function (root) {
     var image = root.querySelector(".live-screen");
@@ -382,8 +383,20 @@
           if (root.getAttribute("data-running") !== "si") return;
           if (!blob || !blob.size) {
             image.hidden = true;
+            var misses = (root._bootMisses || 0) + 1;
+            root._bootMisses = misses;
+            var pct = Math.min(85, 8 + Math.round(misses * 77 / 180));
+            var bootLabel = root.querySelector("[data-boot-label]");
+            var bootFill = root.querySelector("[data-boot-fill]");
+            var bootPct = root.querySelector("[data-boot-pct]");
+            if (misses > 180 && bootLabel) {
+              bootLabel.textContent = "El contenedor está encendido, pero Android no abre la pantalla. En el servidor falta Binder.";
+            }
+            if (bootFill) bootFill.style.width = pct + "%";
+            if (bootPct) bootPct.textContent = pct + "%";
             return;
           }
+          root._bootMisses = 0;
           var next = URL.createObjectURL(blob);
           image.src = next;
           image.hidden = false;
