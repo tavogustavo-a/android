@@ -144,7 +144,21 @@
     var meta = document.querySelector('meta[name="csrf-token"]');
     return meta ? meta.getAttribute("content") : "";
   }
+  function powerKind(url) {
+    if (!url) return "";
+    if (url.indexOf("/reiniciar") !== -1) return "restart";
+    if (url.indexOf("/iniciar") !== -1) return "start";
+    return "";
+  }
+  function showPowerWait(kind) {
+    var layer = document.getElementById("powerWait");
+    if (!layer) return;
+    var label = layer.querySelector("[data-power-label]");
+    if (label) label.textContent = kind === "restart" ? "Reiniciando…" : "Iniciando…";
+    layer.hidden = false;
+  }
   function postAction(url) {
+    if (powerKind(url)) showPowerWait(powerKind(url));
     var form = document.createElement("form");
     form.method = "post";
     form.action = url;
@@ -313,9 +327,20 @@
     menu.querySelectorAll("[data-submit]").forEach(function (button) {
       button.addEventListener("click", function () {
         var form = document.getElementById(button.getAttribute("data-submit"));
-        if (form) form.submit();
+        if (!form) return;
+        var kind = powerKind(form.getAttribute("action") || "");
+        if (kind) showPowerWait(kind);
+        form.submit();
       });
     });
+  });
+
+  document.addEventListener("submit", function (event) {
+    var form = event.target;
+    if (!form || !form.getAttribute) return;
+    var kind = powerKind(form.getAttribute("action") || "");
+    if (kind) showPowerWait(kind);
+  }, true);
   });
 
   document.querySelectorAll("[data-live]").forEach(function (root) {
@@ -351,11 +376,6 @@
         stopScreen();
         return;
       }
-      if (image.getAttribute("data-stream") === "1") {
-        if (!image.getAttribute("src")) image.src = "/instancias/" + id + "/flujo";
-        image.hidden = false;
-        return;
-      }
       fetch("/instancias/" + id + "/pantalla", { cache: "no-store" })
         .then(function (response) { return response.ok ? response.blob() : null; })
         .then(function (blob) {
@@ -376,7 +396,7 @@
     function startScreen() {
       if (timer || root.getAttribute("data-running") !== "si") return;
       paint();
-      timer = window.setInterval(paint, 350);
+      timer = window.setInterval(paint, 1000);
     }
 
     root._setScreen = function (running) {
