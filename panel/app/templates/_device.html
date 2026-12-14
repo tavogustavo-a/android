@@ -21,10 +21,10 @@
     <time>{% if instance.is_running %}encendido{% elif instance.is_booting %}iniciando{% else %}apagado{% endif %}</time>
     {{ gear_button(instance, user) }}
   </div>
-  <div class="phone phone-lg" data-camera data-live="{{ instance.id }}" data-running="{{ 'si' if instance.is_running or instance.is_booting else '' }}">
+  <div class="phone phone-lg{% if instance.is_running or instance.is_booting %} is-cold-boot{% endif %}" data-camera data-live="{{ instance.id }}" data-running="{{ 'si' if instance.is_running or instance.is_booting else '' }}">
     <span class="bezel">
       <span class="screen">
-        <img class="live-screen" src="/instancias/{{ instance.id }}/pantalla-guardada" alt="" hidden>
+        <img class="live-screen" alt="" hidden>
         <span class="boot-note">
           <span class="power-spin" aria-hidden="true"></span>
           <span data-boot-label>Preparando la pantalla…</span>
@@ -49,16 +49,17 @@
   data-name="{{ instance.name }}"
   data-id="{{ instance.id }}"
 >
-  <a class="device-line-main" href="/instancias/{{ instance.id }}">
-    <span class="device-line-icon" aria-hidden="true">
-      <svg viewBox="0 0 24 24" focusable="false">
+  <a class="device-line-main" href="/instancias/{{ instance.id }}" aria-label="Abrir {{ instance.name }}">
+    <span class="device-line-icon">
+      <svg class="device-line-phone" viewBox="0 0 24 24" focusable="false" aria-hidden="true"{% if instance.is_booting %} hidden{% endif %}>
         <rect x="7" y="2.5" width="10" height="19" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.8"/>
         <circle cx="12" cy="18.4" r="1" fill="currentColor"/>
       </svg>
+      <span class="power-spin device-line-spin" {% if not instance.is_booting %}hidden{% endif %} aria-hidden="true"></span>
     </span>
     <span class="device-line-copy">
+      <span class="device-line-state" data-line-state {% if not instance.is_booting %}hidden{% endif %}>{% if instance.is_booting %}Iniciando{% endif %}</span>
       <strong>{{ instance.name }}</strong>
-      <span class="device-line-state">{% if instance.is_running %}Encendido{% elif instance.is_booting %}Iniciando{% else %}Apagado{% endif %}</span>
     </span>
   </a>
   {% if user.role == "admin" %}

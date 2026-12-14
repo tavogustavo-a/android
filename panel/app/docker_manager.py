@@ -65,6 +65,24 @@ def boot_completed(output: bytes) -> bool:
     return bool(lines) and lines[-1] == "1"
 
 
+def png_looks_blank(data: bytes) -> bool:
+    if not data or not data.startswith(b"\x89PNG"):
+        return True
+    try:
+        from io import BytesIO
+
+        from PIL import Image
+    except ImportError:
+        return False
+    try:
+        image = Image.open(BytesIO(data)).convert("L")
+        image.thumbnail((48, 48))
+        darkest, brightest = image.getextrema()
+    except Exception:
+        return False
+    return brightest < 20 and brightest - darkest < 12
+
+
 class DockerOpError(Exception):
     pass
 
@@ -730,9 +748,18 @@ class DockerService:
                 self._remember_state(name, "timeout" if code not in (0, None) else "empty")
                 return
             frame = output[start:]
+            if png_looks_blank(frame):
+                with self._frame_lock:
+                    self._boot_hint[name] = (
+                        "La captura sale negra. Android no pinta todavía. "
+                        "Pulsa Reconstruir ahora y, si sigue, revisa Binder en el servidor."
+                    )
+                self._remember_state(name, "empty")
+                return
             with self._frame_lock:
                 self._frames[name] = (time.time(), frame)
                 self._screen_state[name] = "ready"
+                self._boot_hint.pop(name, None)
             self._save_disk_frame(name, frame)
         except (APIError, DockerOpError, NotFound):
             self._remember_state(name, "down")

@@ -281,6 +281,15 @@ body:not(.nav-open) .nav-label {
   gap: 8px;
   padding: 4px 0 8px;
 }
+.line-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+  color: #facc15;
+  font-weight: 700;
+}
+.line-banner[hidden] { display: none; }
 .device-line {
   display: flex;
   align-items: center;
@@ -290,6 +299,7 @@ body:not(.nav-open) .nav-label {
   border-radius: 12px;
   border: 1px solid #2a3644;
   background: #121820;
+  transition: background .7s ease, border-color .7s ease, box-shadow .7s ease;
 }
 .device-line-main {
   display: flex;
@@ -310,8 +320,18 @@ body:not(.nav-open) .nav-label {
   flex: none;
   background: #1a222c;
   color: #c5d0da;
+  position: relative;
 }
 .device-line-icon svg { width: 22px; height: 22px; display: block; }
+.device-line-phone[hidden],
+.device-line-spin[hidden] { display: none !important; }
+.device-line-spin {
+  width: 22px;
+  height: 22px;
+  border-width: 3px;
+  border-color: rgba(255, 255, 255, .2);
+  border-top-color: #86efac;
+}
 .device-line-copy {
   display: grid;
   gap: 2px;
@@ -328,38 +348,47 @@ body:not(.nav-open) .nav-label {
   font-size: 12px;
   font-weight: 700;
   letter-spacing: .02em;
+  color: #facc15;
 }
+.device-line-state[hidden] { display: none; }
 .device-line.is-on {
-  border-color: #22c55e;
-  background: linear-gradient(90deg, rgba(34, 197, 94, .28) 0%, rgba(16, 185, 129, .1) 42%, #121820 100%);
-  box-shadow: 0 0 0 1px rgba(34, 197, 94, .5), 0 10px 28px rgba(34, 197, 94, .2);
+  border-color: #14532d;
+  background: linear-gradient(90deg, #0b3d24 0%, #10241a 48%, #121820 100%);
+  box-shadow: 0 0 0 1px rgba(20, 83, 45, .55), 0 8px 22px rgba(11, 61, 36, .32);
 }
 .device-line.is-on .device-line-icon {
-  background: #166534;
-  color: #bbf7d0;
-  box-shadow: 0 0 16px rgba(74, 222, 128, .5);
+  background: #14532d;
+  color: #86efac;
+  box-shadow: 0 0 12px rgba(20, 83, 45, .45);
 }
-.device-line.is-on .device-line-state { color: #4ade80; }
 .device-line.is-off {
-  border-color: #5a2222;
-  background: #15181c;
+  border-color: #7f1d1d;
+  background: #1a1214;
 }
 .device-line.is-off .device-line-icon {
-  background: #2a1a1a;
+  background: #3f1212;
   color: #fca5a5;
 }
-.device-line.is-off .device-line-state { color: #f87171; }
-.device-line.is-boot {
-  border-color: #eab308;
-  background: linear-gradient(90deg, rgba(234, 179, 8, .2) 0%, #121820 58%);
+.device-line.is-boot, .device-line.is-starting {
+  border-color: #166534;
+  background: linear-gradient(90deg, #3f1212 0%, #0b3d24 62%, #121820 100%);
 }
-.device-line.is-boot .device-line-icon {
-  background: #713f12;
-  color: #fde68a;
+.device-line.is-stopping {
+  border-color: #7f1d1d;
+  background: linear-gradient(90deg, #0b3d24 0%, #3f1212 58%, #1a1214 100%);
 }
-.device-line.is-boot .device-line-state { color: #facc15; }
+.device-line.is-stopping .device-line-spin { border-top-color: #fca5a5; }
+.device-line.is-boot .device-line-icon,
+.device-line.is-starting .device-line-icon {
+  background: #14532d;
+  color: #86efac;
+}
+.device-line.is-stopping .device-line-icon {
+  background: #3f1212;
+  color: #fca5a5;
+}
 .device-line:hover { border-color: #4a90c8; }
-.device-line.is-on:hover { border-color: #4ade80; }
+.device-line.is-on:hover { border-color: #166534; }
 .device-line .gear {
   width: 32px;
   height: 32px;

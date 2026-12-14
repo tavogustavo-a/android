@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
 from app.config import EXAMPLE_SESSION_SECRET, load_settings
-from app.docker_manager import DockerOpError, DockerService, build_run_kwargs, config_hash, cpu_percent
+from app.docker_manager import DockerOpError, DockerService, build_run_kwargs, config_hash, cpu_percent, png_looks_blank
 from app.main import app
 from app.models import Instance
 from app.present import memory_warning, next_stage
@@ -521,6 +521,49 @@ def test_screencap_waits_for_boot_and_does_not_stack(monkeypatch):
     assert frame is not None and frame.startswith(b"\x89PNG")
 
 
+def test_blank_png_is_not_a_ready_screen(tmp_path, monkeypatch):
+    import threading
+    from io import BytesIO
+
+    from PIL import Image
+
+    buf = BytesIO()
+    Image.new("RGB", (32, 32), (0, 0, 0)).save(buf, format="PNG")
+    blank = buf.getvalue()
+    assert png_looks_blank(blank) is True
+
+    color = BytesIO()
+    Image.new("RGB", (32, 32), (40, 180, 80)).save(color, format="PNG")
+    assert png_looks_blank(color.getvalue()) is False
+
+    class Container:
+        status = "running"
+        labels = {"managed-by": "android-panel"}
+        attrs = {"State": {"StartedAt": "2026-01-01T00:00:00.000000000Z"}}
+
+        def exec_run(self, cmd, demux=False):
+            if any("getprop" in str(part) for part in cmd):
+                return SimpleNamespace(exit_code=0, output=b"1\nrunning\nrunning\n")
+            return SimpleNamespace(exit_code=0, output=blank)
+
+    class Client:
+        class containers:
+            @staticmethod
+            def get(name):
+                return Container()
+
+    service = DockerService(screen_dir=tmp_path)
+    monkeypatch.setattr(service, "connect", lambda: Client())
+    inst = sample_instance()
+    service.screencap(inst)
+    for _ in range(40):
+        if service.screen_state(inst) in {"empty", "ready"}:
+            break
+        threading.Event().wait(0.05)
+    assert service.screen_state(inst) == "empty"
+    assert service.last_frame(inst) is None
+
+
 def test_device_list_renders_as_a_status_line():
     from types import SimpleNamespace
 
@@ -554,12 +597,13 @@ def test_device_list_renders_as_a_status_line():
         user=SimpleNamespace(role="admin"),
     )
     assert "device-line is-on" in on
-    assert "Encendido" in on
+    assert "Encendido" not in on
     assert "casa" in on
+    assert 'href="/instancias/1"' in on
     assert "data-open-proxy" in on
     assert "data-gear" in on
     assert "device-line is-off" in off
-    assert "Apagado" in off
+    assert "Apagado" not in off
     assert 'class="phone"' not in off
 
 

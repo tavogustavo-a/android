@@ -182,17 +182,123 @@
     if (!url) return "";
     if (url.indexOf("/reconstruir") !== -1 || url.indexOf("/recursos") !== -1) return "rebuild";
     if (url.indexOf("/reiniciar") !== -1) return "restart";
+    if (url.indexOf("/detener") !== -1) return "stop";
     if (url.indexOf("/iniciar") !== -1) return "start";
     return "";
+  }
+  var powerLabels = {
+    start: "Iniciando",
+    stop: "Apagando",
+    restart: "Reiniciando",
+    rebuild: "Reconstruyendo"
+  };
+  function linesOf(id) {
+    return document.querySelectorAll('.device-line[data-id="' + id + '"]');
+  }
+  function setLineBusy(id, kind) {
+    var text = powerLabels[kind] || "Espera";
+    var banner = document.querySelector("[data-line-banner]");
+    var first = document.querySelector('.device-line[data-id="' + id + '"]');
+    if (banner) {
+      var name = first ? (first.getAttribute("data-name") || "") : "";
+      banner.hidden = false;
+      banner.textContent = text + (name ? " " + name : "");
+    }
+    linesOf(id).forEach(function (line) {
+      line.classList.remove("is-on", "is-off", "is-boot", "is-starting", "is-stopping");
+      line.classList.add("is-busy");
+      line.classList.add(kind === "stop" ? "is-stopping" : "is-starting");
+      var state = line.querySelector("[data-line-state]");
+      if (state) {
+        state.hidden = false;
+        state.textContent = text;
+      }
+      var spin = line.querySelector(".device-line-spin");
+      var phone = line.querySelector(".device-line-phone");
+      if (spin) spin.hidden = false;
+      if (phone) phone.hidden = true;
+      var gear = line.querySelector("[data-gear]");
+      if (gear && kind === "stop") gear.setAttribute("data-running", "");
+      if (gear && kind !== "stop") gear.setAttribute("data-running", "si");
+    });
+  }
+  function setLineIdle(id, on) {
+    var banner = document.querySelector("[data-line-banner]");
+    if (banner) {
+      banner.hidden = true;
+      banner.textContent = "";
+    }
+    linesOf(id).forEach(function (line) {
+      line.classList.remove("is-on", "is-off", "is-boot", "is-busy", "is-starting", "is-stopping");
+      line.classList.add(on ? "is-on" : "is-off");
+      var state = line.querySelector("[data-line-state]");
+      if (state) {
+        state.hidden = true;
+        state.textContent = "";
+      }
+      var spin = line.querySelector(".device-line-spin");
+      var phone = line.querySelector(".device-line-phone");
+      if (spin) spin.hidden = true;
+      if (phone) phone.hidden = false;
+      var gear = line.querySelector("[data-gear]");
+      if (gear) gear.setAttribute("data-running", on ? "si" : "");
+    });
+  }
+  function pollLine(id) {
+    fetch("/api/instancias/" + id + "/estado", { headers: { Accept: "application/json" } })
+      .then(function (response) { return response.json(); })
+      .then(function (data) {
+        if (!data) return;
+        var job = data.job || "";
+        var running = data.status === "running";
+        if (job || data.db_status === "iniciando") {
+          var kind = job === "restart" ? "restart" : job === "rebuild" ? "rebuild" : "start";
+          setLineBusy(id, kind);
+          window.setTimeout(function () { pollLine(id); }, 2000);
+          return;
+        }
+        setLineIdle(id, running);
+      })
+      .catch(function () {
+        window.setTimeout(function () { pollLine(id); }, 4000);
+      });
+  }
+  function powerFetch(url) {
+    var parts = (url || "").split("/");
+    var id = parts[2];
+    var kind = powerKind(url);
+    if (id) setLineBusy(id, kind);
+    if (gearMenu) gearMenu.classList.add("is-hidden");
+    var body = new FormData();
+    body.append("csrf", csrfToken());
+    fetch(url, {
+      method: "POST",
+      body: body,
+      credentials: "same-origin",
+      headers: { Accept: "application/json" }
+    })
+      .then(function (response) { return response.json().catch(function () { return {}; }); })
+      .then(function (data) {
+        if (!data || data.ok === false) {
+          if (id) setLineIdle(id, kind !== "start");
+          return;
+        }
+        if (kind === "stop") {
+          if (id) setLineIdle(id, false);
+          return;
+        }
+        if (id) pollLine(id);
+      })
+      .catch(function () {
+        if (id) pollLine(id);
+      });
   }
   function showPowerWait(kind) {
     var layer = document.getElementById("powerWait");
     if (!layer) return;
     var label = layer.querySelector("[data-power-label]");
     if (label) {
-      label.textContent = kind === "rebuild"
-        ? "Reconstruyendo en segundo plano…"
-        : kind === "restart" ? "Reiniciando…" : "Iniciando…";
+      label.textContent = (powerLabels[kind] || "Iniciando") + "…";
     }
     layer.hidden = false;
   }
@@ -200,7 +306,15 @@
     var layer = document.getElementById("powerWait");
     if (layer) layer.hidden = true;
   }
+  document.querySelectorAll(".device-line.is-boot").forEach(function (line) {
+    var id = line.getAttribute("data-id");
+    if (id) pollLine(id);
+  });
   function postAction(url) {
+    if (powerKind(url) && document.querySelector(".device-line")) {
+      powerFetch(url);
+      return;
+    }
     var form = document.createElement("form");
     form.method = "post";
     form.action = url;
@@ -418,7 +532,7 @@
         var pill = document.querySelector("[data-status]");
         if (pill) pill.textContent = (data && data.status_label) || "en segundo plano";
         document.querySelectorAll("[data-live]").forEach(function (root) {
-          if (typeof root._setScreen === "function") root._setScreen(true);
+          if (typeof root._setScreen === "function") root._setScreen(kind !== "stop");
         });
         var banner = document.querySelector("[data-job-note]");
         if (banner) {
@@ -463,7 +577,7 @@
     }
 
     image.addEventListener("load", function () {
-      if (image.naturalWidth) image.hidden = false;
+      if (image.getAttribute("data-stream") === "1" && image.naturalWidth) image.hidden = false;
     });
     image.addEventListener("error", function () {
       if (image.getAttribute("data-stream") === "1") return;
@@ -483,28 +597,29 @@
 
     function showBoot(state, uptime, hint) {
       var seconds = parseInt(uptime || "0", 10) || 0;
-      if (hasPicture()) {
+      var ready = state === "ready";
+      if (ready && hasPicture()) {
         image.hidden = false;
         root.classList.remove("is-cold-boot");
         return;
       }
       image.hidden = true;
-      var stalled = seconds >= 90;
-      var cold = state === "booting" && seconds > 0 && seconds < 90;
-      root.classList.toggle("is-cold-boot", cold || stalled || seconds === 0);
+      var stalled = seconds >= 90 || state === "empty" || state === "timeout";
+      var cold = !ready && seconds > 0 && seconds < 90 && !stalled;
+      root.classList.toggle("is-cold-boot", !ready);
       var bootLabel = root.querySelector("[data-boot-label]");
       var bootFill = root.querySelector("[data-boot-fill]");
       var bootPct = root.querySelector("[data-boot-pct]");
       var label;
       var pct;
       if (stalled) {
-        label = hint || "Android no termina de arrancar. Pulsa Reconstruir ahora. Si vuelve a pasar, Binder no está bien en el servidor.";
+        label = hint || "Android no pinta pantalla. Pulsa Reconstruir ahora. Si vuelve a pasar, Binder no está bien en el servidor.";
         pct = 100;
       } else if (cold) {
         label = hint || "Android está arrancando. La imagen sale cuando termina el inicio.";
         pct = Math.min(95, 8 + Math.round(seconds * 87 / 90));
       } else {
-        label = "Conectando con el teléfono en segundo plano…";
+        label = hint || "Conectando con el teléfono en segundo plano…";
         pct = 8;
       }
       if (bootLabel) bootLabel.textContent = label;
@@ -710,6 +825,13 @@
         if (data.cpu_percent != null) setText("[data-cpu]", data.cpu_percent + " %");
         if (data.memory_mb != null) setText("[data-ram]", data.memory_mb + " MB");
         if (data.status_label) setText("[data-status]", data.status_label);
+        if (typeof data.boot_hint === "string") {
+          var bootBanner = document.querySelector("[data-boot-banner]");
+          if (bootBanner) {
+            bootBanner.hidden = !data.boot_hint;
+            if (data.boot_hint) bootBanner.textContent = data.boot_hint;
+          }
+        }
         if (typeof data.status === "string") {
           document.querySelectorAll("[data-live]").forEach(function (root) {
             if (typeof root._setScreen === "function") {

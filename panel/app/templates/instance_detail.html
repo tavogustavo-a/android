@@ -6,6 +6,7 @@
 {% if instance.last_error %}<p class="banner banner-error">{{ instance.last_error }}</p>{% endif %}
 <p class="banner banner-ok" data-job-note {% if instance.status != "iniciando" %}hidden{% endif %}>El teléfono trabaja en el servidor. Puedes salir de esta ventana; no se vuelve a crear al volver.</p>
 {% if live.message and (not flash or flash.message != live.message) %}<p class="banner banner-warn">{{ live.message }}</p>{% endif %}
+<p class="banner banner-warn" data-boot-banner {% if not live.boot_hint %}hidden{% endif %}>{{ live.boot_hint }}</p>
 <div class="detail-layout" data-context>
   <div class="stage">
     {% set large = true %}

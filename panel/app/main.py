@@ -52,6 +52,7 @@ from app.proxy_util import (
 )
 from app.present import (
     ACTION_LABELS,
+    DB_STATUS_LABELS,
     JOB_LABELS,
     ROLE_LABELS,
     STAGES,
@@ -491,7 +492,7 @@ def _power_reply(request: Request, instance: Instance, *, message: str, already:
         "already": already,
         "status": instance.status,
         "job": job,
-        "status_label": JOB_LABELS.get(job, "en segundo plano"),
+        "status_label": JOB_LABELS.get(job) if job else DB_STATUS_LABELS.get(instance.status, instance.status),
         "message": message,
     }
     if _wants_json(request):
@@ -564,17 +565,19 @@ def change_power(request: Request, db: Session, user: User, instance: Instance, 
         instance.updated_at = utcnow()
         add_audit(db, user, "instancia_error", instance.name, str(exc))
         db.commit()
+        if _wants_json(request):
+            return JSONResponse({"ok": False, "message": str(exc)}, status_code=400)
         flash(request, str(exc), "error")
         return redirect(f"/instancias/{instance.id}")
     instance.status = status
+    instance.power_job = ""
     instance.last_error = ""
     if action != "stop":
         instance.container_created = True
     instance.updated_at = utcnow()
     add_audit(db, user, audit_action, instance.name, "")
     db.commit()
-    flash(request, message, "ok")
-    return redirect(f"/instancias/{instance.id}")
+    return _power_reply(request, instance, message=message)
 
 
 router = APIRouter()
@@ -1344,6 +1347,9 @@ def instance_detail(
     docker = request.app.state.docker
     live = docker.stats(instance)
     live["status_label"] = STATUS_LABELS.get(live.get("status"), instance.runtime_label)
+    docker.screencap(instance)
+    hint_fn = getattr(docker, "boot_hint", None)
+    live["boot_hint"] = hint_fn(instance) if hint_fn else ""
     try:
         logs = docker.logs(instance)
     except DockerOpError:
@@ -2742,7 +2748,7 @@ def pantalla(
         "X-Uptime-Sec": str(max(0, uptime)),
         "X-Boot-Hint": hint[:180],
     }
-    if not frame:
+    if not frame or state != "ready":
         return Response(status_code=204, headers=headers)
     return Response(content=frame, media_type="image/png", headers=headers)
 
