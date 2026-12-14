@@ -446,6 +446,7 @@ def run_power_job(factory, docker, user_id: int | None, instance_id: int, action
         verbs = {
             "start": (docker.start, "en_ejecucion", "instancia_iniciar"),
             "restart": (docker.restart, "en_ejecucion", "instancia_reiniciar"),
+            "rebuild": (docker.rebuild, "en_ejecucion", "instancia_reconstruir"),
         }
         function, status, audit_action = verbs[action]
         try:
@@ -480,9 +481,15 @@ def change_power(request: Request, db: Session, user: User, instance: Instance, 
         "start": (docker.start, "en_ejecucion", "instancia_iniciar", "Entorno iniciado."),
         "stop": (docker.stop, "detenida", "instancia_detener", "Entorno detenido."),
         "restart": (docker.restart, "en_ejecucion", "instancia_reiniciar", "Entorno reiniciado."),
+        "rebuild": (
+            docker.rebuild,
+            "en_ejecucion",
+            "instancia_reconstruir",
+            "Está reconstruyendo en segundo plano. Las apps y los datos se conservan.",
+        ),
     }
     function, status, audit_action, message = verbs[action]
-    if action in ("start", "restart"):
+    if action in ("start", "restart", "rebuild"):
         blocked = host_power_error(docker, db, instance)
         if blocked:
             flash(request, blocked, "warn")
@@ -1438,6 +1445,78 @@ def edit_instance(
     return redirect(f"/instancias/{instance.id}")
 
 
+@router.post("/instancias/{instance_id}/recursos")
+def update_resources(
+    instance_id: int,
+    request: Request,
+    memory_mb: str = Form(""),
+    cpu: str = Form(""),
+    width: str = Form(""),
+    height: str = Form(""),
+    dpi: str = Form(""),
+    fps: str = Form(""),
+    use_memfd: str = Form(""),
+    user: User = Depends(require_user),
+    db: Session = Depends(get_devices_db),
+    _: str = Depends(require_csrf),
+):
+    instance = get_allowed_instance(db, user, instance_id)
+    form = submitted_form(
+        {
+            "name": instance.name,
+            "image": instance.image,
+            "description": instance.description or "",
+            "memory_mb": memory_mb,
+            "cpu": cpu,
+            "width": width,
+            "height": height,
+            "dpi": dpi,
+            "fps": fps,
+            "use_memfd": use_memfd,
+        }
+    )
+    spec, errors = parse_instance_form(form, fixed_name=instance.name)
+    if spec and instance.board_id:
+        board = db.get(Board, instance.board_id)
+        if board:
+            fit = board_fit_error(db, board, spec.memory_mb, spec.cpu, skip_id=instance.id)
+            if fit:
+                errors.append(fit)
+                spec = None
+    if spec is None:
+        flash(request, " ".join(errors) or "Revisa RAM, CPU o pantalla.", "error")
+        return redirect(f"/instancias/{instance.id}#recursos")
+    instance.memory_mb = spec.memory_mb
+    instance.cpu = spec.cpu
+    instance.width = spec.width
+    instance.height = spec.height
+    instance.dpi = spec.dpi
+    instance.fps = spec.fps
+    instance.use_memfd = spec.use_memfd
+    instance.updated_at = utcnow()
+    add_audit(
+        db,
+        user,
+        "instancia_recursos",
+        instance.name,
+        f"{spec.memory_mb} MB · {spec.cpu:g} CPU · {spec.width}x{spec.height}",
+    )
+    db.commit()
+    db.refresh(instance)
+    return change_power(request, db, user, instance, "rebuild")
+
+
+@router.post("/instancias/{instance_id}/reconstruir")
+def rebuild_instance(
+    instance_id: int,
+    request: Request,
+    user: User = Depends(require_user),
+    db: Session = Depends(get_devices_db),
+    _: str = Depends(require_csrf),
+):
+    return change_power(request, db, user, get_allowed_instance(db, user, instance_id), "rebuild")
+
+
 @router.post("/instancias/{instance_id}/iniciar")
 def start_instance(
     instance_id: int,
@@ -1486,7 +1565,7 @@ def delete_instance(
         flash(request, "Marca la confirmación para eliminar el entorno.", "error")
         return redirect(f"/instancias/{instance.id}")
     try:
-        outcome = request.app.state.docker.remove(instance, wipe == "si")
+        outcome = request.app.state.docker.remove(instance, True)
     except DockerOpError as exc:
         flash(request, str(exc), "error")
         return redirect(f"/instancias/{instance.id}")
@@ -2613,10 +2692,31 @@ def pantalla(
     frame = request.app.state.docker.screencap(instance)
     state_fn = getattr(request.app.state.docker, "screen_state", None)
     state = state_fn(instance) if state_fn else ("ready" if frame else "booting")
-    headers = {"Cache-Control": "no-store", "X-Screen-State": state or "booting"}
+    uptime_fn = getattr(request.app.state.docker, "screen_uptime", None)
+    uptime = int(uptime_fn(instance) if uptime_fn else 0)
+    headers = {
+        "Cache-Control": "no-store",
+        "X-Screen-State": state or "booting",
+        "X-Uptime-Sec": str(max(0, uptime)),
+    }
     if not frame:
         return Response(status_code=204, headers=headers)
     return Response(content=frame, media_type="image/png", headers=headers)
+
+
+@router.get("/instancias/{instance_id}/pantalla-guardada")
+def pantalla_guardada(
+    instance_id: int,
+    request: Request,
+    user: User = Depends(require_user),
+    db: Session = Depends(get_devices_db),
+):
+    instance = get_allowed_instance(db, user, instance_id)
+    fn = getattr(request.app.state.docker, "last_frame", None)
+    frame = fn(instance) if fn else None
+    if not frame:
+        return Response(status_code=204, headers={"Cache-Control": "no-store"})
+    return Response(content=frame, media_type="image/png", headers={"Cache-Control": "no-store"})
 
 
 @router.post("/instancias/{instance_id}/toque")
@@ -2668,7 +2768,10 @@ def init_app_state(app: FastAPI, settings) -> None:
     app.state.settings = settings
     app.state.engine = engine
     app.state.SessionLocal = session_factory
-    app.state.docker = DockerService()
+    app.state.docker = DockerService(
+        screen_dir=settings.data_dir / "screens",
+        background=settings.env != "test",
+    )
     app.state.limiter = LoginLimiter()
     ensure_admin(session_factory, settings)
     if settings.env == "test":

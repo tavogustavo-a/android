@@ -55,6 +55,67 @@
 </section>
 <p class="help">ADB permanece en la red interna de Docker, sin puerto publicado en el host.</p>
 
+<section class="card" id="recursos">
+  <h2>Recursos</h2>
+  <p class="help">Como en VMOS: sube RAM, CPU o cambia la pantalla y reconstruye. El sistema se arma otra vez y las apps se conservan. Solo Eliminar borra los datos.</p>
+  <form method="post" action="/instancias/{{ instance.id }}/recursos" class="resource-form">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>RAM
+      <div class="range-line">
+        <input type="range" name="memory_mb" min="1024" max="8192" step="128" value="{{ instance.memory_mb }}" data-range-out="ramOut" data-suffix=" MB">
+        <strong id="ramOut">{{ instance.memory_mb }} MB</strong>
+      </div>
+    </label>
+    <div class="chips" data-fill-range="memory_mb">
+      <button type="button" data-val="1024">1 GB</button>
+      <button type="button" data-val="1536">1.5 GB</button>
+      <button type="button" data-val="2048">2 GB</button>
+      <button type="button" data-val="3072">3 GB</button>
+      <button type="button" data-val="4096">4 GB</button>
+      <button type="button" data-val="6144">6 GB</button>
+      <button type="button" data-val="8192">8 GB</button>
+    </div>
+    <label>CPU
+      <div class="range-line">
+        <input type="range" name="cpu" min="0.5" max="4" step="0.5" value="{{ instance.cpu }}" data-range-out="cpuOut" data-suffix=" CPU">
+        <strong id="cpuOut">{{ instance.cpu|cpu }} CPU</strong>
+      </div>
+    </label>
+    <p class="label-like">Pantalla</p>
+    <div class="chips" data-fill-size>
+      <button type="button" data-width="720" data-height="1280">720×1280</button>
+      <button type="button" data-width="1080" data-height="1920">1080×1920</button>
+      <button type="button" data-width="480" data-height="854">480×854</button>
+    </div>
+    <div class="grid">
+      <label>Ancho
+        <input name="width" type="number" min="480" max="1080" value="{{ instance.width }}" required>
+      </label>
+      <label>Alto
+        <input name="height" type="number" min="800" max="1920" value="{{ instance.height }}" required>
+      </label>
+      <label>DPI
+        <input name="dpi" type="number" min="160" max="480" value="{{ instance.dpi }}" required>
+      </label>
+      <label>FPS
+        <input name="fps" type="number" min="10" max="30" value="{{ instance.fps }}" required>
+      </label>
+    </div>
+    <label class="check">
+      <input type="checkbox" name="use_memfd" value="si" {% if instance.use_memfd %}checked{% endif %}>
+      memfd (recomendado en kernels actuales)
+    </label>
+    <div class="actions">
+      <button class="btn" type="submit">Aplicar y reconstruir</button>
+    </div>
+  </form>
+  <form method="post" action="/instancias/{{ instance.id }}/reconstruir" class="actions resource-rebuild">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="btn btn-ghost" type="submit">Reconstruir ahora</button>
+    <span class="help">Misma RAM y pantalla. Recrea el contenedor, conserva los datos y sirve si la imagen se quedó colgada.</span>
+  </form>
+</section>
+
 <section class="card facts">
   <h2>Configuración</h2>
   <dl>
@@ -161,10 +222,10 @@
   <a href="/instancias/{{ instance.id }}">Editar</a>
   <a href="/auditoria">Auditoría</a>
   {% if user.role == "admin" %}
-  <button type="button" data-open="paramsModal">Parámetros</button>
+  <a href="#recursos">RAM, CPU y pantalla</a>
   <button type="button" class="danger" data-open="deleteModal">Eliminar</button>
   {% else %}
-  <button type="button" data-open="paramsModal">Parámetros</button>
+  <a href="#recursos">RAM, CPU y pantalla</a>
   {% endif %}
 </div>
 
@@ -198,10 +259,10 @@
   <form class="modal-card" method="post" action="/instancias/{{ instance.id }}/eliminar">
     <button type="button" class="modal-x" data-close aria-label="Cerrar">&times;</button>
     <h2 id="deleteTitle">Eliminar entorno</h2>
-    <p>El volumen de datos se conserva salvo que lo marques.</p>
+    <p>Se borra el teléfono entero: contenedor, última pantalla y todos los datos. Esto no se puede deshacer.</p>
     <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="wipe" value="si">
     <label class="check"><input type="checkbox" name="confirm" value="si" required> Confirmo que quiero eliminar este entorno</label>
-    <label class="check"><input type="checkbox" name="wipe" value="si"> Borrar también el volumen de datos</label>
     <button class="btn btn-danger" type="submit">Eliminar entorno</button>
   </form>
 </div>

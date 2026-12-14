@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
 from app.config import EXAMPLE_SESSION_SECRET, load_settings
-from app.docker_manager import DockerOpError, DockerService, build_run_kwargs, cpu_percent
+from app.docker_manager import DockerOpError, DockerService, build_run_kwargs, config_hash, cpu_percent
 from app.main import app
 from app.models import Instance
 from app.present import memory_warning, next_stage
@@ -256,8 +256,134 @@ def test_start_does_not_publish_ports(monkeypatch):
     assert all(not part.startswith("ro.") for part in command)
 
 
+def test_config_hash_stays_put_if_identity_or_binder_change(monkeypatch):
+    from app import docker_manager
+
+    inst = sample_instance()
+    first = config_hash(inst)
+    monkeypatch.setattr(docker_manager, "host_has_binderfs", lambda: True)
+    assert config_hash(inst) == first
+    monkeypatch.setattr(docker_manager, "host_has_binderfs", lambda: False)
+    other = sample_instance()
+    other.identity_android_id = "0123456789abcdef"
+    other.identity_brand = "Samsung"
+    assert config_hash(other) == first
+
+
+def test_rebuild_recreates_container_and_keeps_volume(monkeypatch):
+    inst = sample_instance()
+    removed = []
+
+    class Existing:
+        status = "running"
+        labels = {"managed-by": "android-panel", "config-hash": "viejo"}
+
+        def stop(self, timeout=20):
+            removed.append("stop")
+
+        def remove(self, force=True):
+            removed.append("remove")
+
+    class Containers:
+        def __init__(self):
+            self.ran = None
+            self.gone = False
+
+        def get(self, name):
+            if name == inst.container_name and not self.gone:
+                if "remove" in removed:
+                    self.gone = True
+                    raise NotFound("missing")
+                return Existing()
+            raise NotFound("missing")
+
+        def run(self, image, command=None, **kwargs):
+            self.ran = (image, command, kwargs)
+            return SimpleNamespace(status="running")
+
+    class FakeClient:
+        def __init__(self):
+            self.containers = Containers()
+            self.networks = FakeLookup()
+            self.volumes = FakeLookup()
+
+    service = DockerService()
+    client = FakeClient()
+    monkeypatch.setattr(service, "connect", lambda: client)
+    service.rebuild(inst)
+    assert removed == ["stop", "remove"]
+    assert client.containers.ran is not None
+    _image, _command, kwargs = client.containers.ran
+    assert "ports" not in kwargs
+    assert kwargs["mem_limit"] == "1536m"
+
+
+def test_start_reuses_stopped_container(monkeypatch):
+    inst = sample_instance()
+    started = []
+
+    class Existing:
+        status = "exited"
+        labels = {"managed-by": "android-panel", "config-hash": config_hash(inst)}
+
+        def start(self):
+            started.append(True)
+            self.status = "running"
+
+    class Containers:
+        def get(self, name):
+            if name == inst.container_name:
+                return Existing()
+            raise NotFound("missing")
+
+        def run(self, *args, **kwargs):
+            raise AssertionError("no debe crear otro contenedor")
+
+    class FakeClient:
+        def __init__(self):
+            self.containers = Containers()
+            self.networks = FakeLookup()
+            self.volumes = FakeLookup()
+
+    service = DockerService()
+    monkeypatch.setattr(service, "connect", lambda: FakeClient())
+    service.start(inst)
+    assert started == [True]
+
+
+def test_screencap_returns_last_saved_frame_while_booting(tmp_path, monkeypatch):
+    from datetime import datetime, timezone
+
+    service = DockerService(screen_dir=tmp_path)
+    inst = sample_instance()
+    png = b"\x89PNG\r\n\x1a\nlast"
+    (tmp_path / f"{inst.container_name}.png").write_bytes(png)
+    started = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000000000Z")
+
+    class Container:
+        status = "running"
+        labels = {"managed-by": "android-panel"}
+        attrs = {"State": {"StartedAt": started}}
+
+        def exec_run(self, cmd, demux=False):
+            if "getprop" in list(cmd):
+                return SimpleNamespace(exit_code=0, output=b"\n")
+            raise AssertionError("no debe capturar si Android aún arranca")
+
+    class Client:
+        class containers:
+            @staticmethod
+            def get(name):
+                return Container()
+
+    monkeypatch.setattr(service, "connect", lambda: Client())
+    assert service.screencap(inst) == png
+    assert service.last_frame(inst) == png
+
+
 def test_screencap_waits_for_boot_and_does_not_stack(monkeypatch):
     import threading
+    import time
 
     from app import docker_manager
 
@@ -285,7 +411,13 @@ def test_screencap_waits_for_boot_and_does_not_stack(monkeypatch):
     monkeypatch.setattr(service, "connect", lambda: Client())
     monkeypatch.setattr(docker_manager, "SCREEN_JOIN_SEC", 0.2)
     inst = sample_instance()
+    started = time.time()
     assert service.screencap(inst) is None
+    assert time.time() - started < 0.4
+    for _ in range(40):
+        if inst.container_name not in service._inflight and calls:
+            break
+        threading.Event().wait(0.05)
     assert service.screen_state(inst) == "booting"
     assert calls and "screencap" not in calls[0]
 
@@ -306,12 +438,17 @@ def test_screencap_waits_for_boot_and_does_not_stack(monkeypatch):
                 return Ready()
 
     monkeypatch.setattr(service, "connect", lambda: ReadyClient())
+    started = time.time()
     assert service.screencap(inst) is None
-    assert service.screen_state(inst) == "busy"
+    assert time.time() - started < 0.4
+    for _ in range(40):
+        if any("screencap" in cmd for cmd in calls):
+            break
+        threading.Event().wait(0.05)
     assert service.screencap(inst) is None
     assert sum(1 for cmd in calls if "screencap" in cmd) == 1
     release.set()
-    for _ in range(20):
+    for _ in range(40):
         if inst.container_name not in service._inflight:
             break
         threading.Event().wait(0.05)

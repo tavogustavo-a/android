@@ -8,12 +8,13 @@ import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
 
 from docker.errors import APIError, DockerException, NotFound
 
-from app.device_identity import identity_boot_args, identity_hash_material
+from app.device_identity import identity_boot_args
 from app.proxy_util import place_for_country
 from app.proxy_util import normalize_protocol
 from app.validators import ALLOWED_IMAGES, parse_instance_form, submitted_form
@@ -125,6 +126,12 @@ def sidecar_run_kwargs(instance, proxy) -> dict:
     }
 
 
+def host_has_binderfs() -> bool:
+    # /host-dev es /dev del servidor. La carpeta basta: el demonio de Docker
+    # monta el binderfs real, aunque este proceso no vea los nodos.
+    return Path("/host-dev/binderfs").is_dir() or Path("/dev/binderfs").is_dir()
+
+
 def config_hash(instance) -> str:
     material = "|".join(
         [
@@ -136,10 +143,21 @@ def config_hash(instance) -> str:
             str(int(instance.dpi)),
             str(int(instance.fps)),
             "1" if instance.use_memfd else "0",
-            identity_hash_material(instance),
         ]
     )
     return hashlib.sha256(material.encode()).hexdigest()[:16]
+
+
+def container_uptime_sec(container) -> float:
+    raw = str(((getattr(container, "attrs", None) or {}).get("State") or {}).get("StartedAt") or "")
+    match = re.match(r"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})", raw)
+    if not match:
+        return 0.0
+    try:
+        started = datetime.strptime(match.group(1), "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc)
+    except ValueError:
+        return 0.0
+    return max(0.0, time.time() - started.timestamp())
 
 
 def container_command(instance) -> list[str]:
@@ -158,6 +176,11 @@ def container_command(instance) -> list[str]:
 
 def build_run_kwargs(instance) -> dict:
     # Sin "ports": el puerto ADB queda dentro de la red Docker.
+    # Binder tiene que existir antes de que Android arranque. Montarlo después
+    # no revive la pantalla: screencap se queda colgado.
+    volumes = {instance.volume_name: {"bind": "/data", "mode": "rw"}}
+    if host_has_binderfs():
+        volumes["/dev/binderfs"] = {"bind": "/dev/binderfs", "mode": "rw"}
     return {
         "image": instance.image,
         "command": container_command(instance),
@@ -168,7 +191,7 @@ def build_run_kwargs(instance) -> dict:
         "memswap_limit": f"{int(instance.memory_mb)}m",
         "nano_cpus": int(round(float(instance.cpu) * 1_000_000_000)),
         "network": NETWORK,
-        "volumes": {instance.volume_name: {"bind": "/data", "mode": "rw"}},
+        "volumes": volumes,
         "labels": {
             "managed-by": MANAGED_BY,
             "instance-name": instance.name,
@@ -271,7 +294,7 @@ def binder_facts() -> dict:
 
 
 class DockerService:
-    def __init__(self) -> None:
+    def __init__(self, screen_dir: Path | None = None, *, background: bool = False) -> None:
         self._down_until = 0.0
         self._down_message = ""
         self._frame_lock = threading.Lock()
@@ -279,6 +302,13 @@ class DockerService:
         self._workers: dict[str, threading.Thread] = {}
         self._inflight: set[str] = set()
         self._screen_state: dict[str, str] = {}
+        self._screen_uptime: dict[str, float] = {}
+        self._screen_dir = Path(screen_dir) if screen_dir else None
+        self._bg_stop = threading.Event()
+        if self._screen_dir:
+            self._screen_dir.mkdir(parents=True, exist_ok=True)
+        if background:
+            threading.Thread(target=self._screen_loop, name="screens-bg", daemon=True).start()
 
     def connect(self):
         if time.time() < self._down_until:
@@ -421,6 +451,18 @@ class DockerService:
         self._apply_runtime_identity(client, instance)
         self._sync_guest_proxy(client, instance)
 
+    def rebuild(self, instance) -> None:
+        assert_runnable(instance)
+        client = self.connect()
+        try:
+            container = client.containers.get(instance.container_name)
+        except NotFound:
+            self._prepare_and_run(client, instance)
+            return
+        if not is_ours(container):
+            raise DockerOpError("Hay un contenedor con ese nombre que no pertenece al panel.")
+        self._recreate(client, container, instance)
+
     def remove(self, instance, wipe_volume: bool) -> str:
         assert_identity(instance)
         try:
@@ -453,10 +495,65 @@ class DockerService:
                     volume.remove(force=True)
                 except APIError as exc:
                     raise DockerOpError(clean_error(exc)) from exc
+            self._forget_screen(instance.container_name)
         return "ok"
 
     def screen_state(self, instance) -> str:
-        return self._screen_state.get(instance.container_name, "booting")
+        with self._frame_lock:
+            return self._screen_state.get(instance.container_name, "booting")
+
+    def screen_uptime(self, instance) -> float:
+        with self._frame_lock:
+            return float(self._screen_uptime.get(instance.container_name, 0.0))
+
+    def last_frame(self, instance) -> bytes | None:
+        return self._peek_frame(instance.container_name)
+
+    def _screen_path(self, name: str) -> Path | None:
+        if not self._screen_dir:
+            return None
+        return self._screen_dir / f"{name}.png"
+
+    def _disk_frame(self, name: str) -> bytes | None:
+        path = self._screen_path(name)
+        if path is None or not path.is_file():
+            return None
+        try:
+            data = path.read_bytes()
+        except OSError:
+            return None
+        return data if data.startswith(b"\x89PNG") else None
+
+    def _save_disk_frame(self, name: str, data: bytes) -> None:
+        path = self._screen_path(name)
+        if path is None:
+            return
+        try:
+            tmp = path.with_suffix(".tmp")
+            tmp.write_bytes(data)
+            tmp.replace(path)
+        except OSError:
+            logger.debug("no se pudo guardar la última pantalla de %s", name)
+
+    def _forget_screen(self, name: str) -> None:
+        with self._frame_lock:
+            self._frames.pop(name, None)
+            self._screen_state.pop(name, None)
+            self._screen_uptime.pop(name, None)
+        path = self._screen_path(name)
+        if path is None:
+            return
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+    def _peek_frame(self, name: str) -> bytes | None:
+        with self._frame_lock:
+            cached = self._frames.get(name)
+            if cached:
+                return cached[1]
+        return self._disk_frame(name)
 
     def _release_capture(self, name: str) -> None:
         with self._frame_lock:
@@ -473,67 +570,98 @@ class DockerService:
         now = time.time()
         with self._frame_lock:
             cached = self._frames.get(name)
-            if cached and now - cached[0] < 0.25:
-                self._screen_state[name] = "ready"
+            if cached and now - cached[0] < 2.0:
+                self._screen_state[name] = self._screen_state.get(name) or "ready"
                 return cached[1]
-            if name in self._inflight:
-                self._screen_state[name] = "busy"
-                return None
-            self._inflight.add(name)
-        try:
-            client = self.connect()
-            container = client.containers.get(name)
-        except (DockerOpError, NotFound):
-            self._release_capture(name)
-            self._remember_state(name, "down")
-            return None
-        if not is_ours(container) or container.status != "running":
-            self._release_capture(name)
-            self._remember_state(name, "down")
-            return None
-
-        box: dict = {}
-
-        def work() -> None:
-            try:
-                probe = container.exec_run(guest_argv(["getprop", "sys.boot_completed"], 3), demux=False)
-                code, output = exec_output(probe)
-                if code == 127:
-                    probe = container.exec_run(["getprop", "sys.boot_completed"], demux=False)
-                    code, output = exec_output(probe)
-                if not boot_completed(output):
-                    box["state"] = "booting"
-                    return
-                result = container.exec_run(guest_argv(["screencap", "-p"], SCREEN_JOIN_SEC), demux=False)
-                code, output = exec_output(result)
-                if code == 127:
-                    result = container.exec_run(["screencap", "-p"], demux=False)
-                    code, output = exec_output(result)
-                start = output.find(b"\x89PNG")
-                if code not in (0, None) or start < 0:
-                    box["state"] = "timeout" if code not in (0, None) else "empty"
-                    return
-                frame = output[start:]
+            stale = cached[1] if cached else None
+        if stale is None:
+            stale = self._disk_frame(name)
+            if stale:
                 with self._frame_lock:
-                    self._frames[name] = (time.time(), frame)
-                box["frame"] = frame
-                box["state"] = "ready"
-            except APIError:
-                box["state"] = "down"
-            finally:
-                self._release_capture(name)
+                    self._frames.setdefault(name, (now - 10, stale))
+                    self._screen_state.setdefault(name, "waking")
+        self._kick_capture(name)
+        return stale
 
-        thread = threading.Thread(target=work, name=f"screen-{name}", daemon=True)
+    def _kick_capture(self, name: str) -> None:
+        with self._frame_lock:
+            if name in self._inflight:
+                if name not in self._screen_state:
+                    self._screen_state[name] = "busy"
+                return
+            self._inflight.add(name)
+            self._screen_state.setdefault(name, "busy")
+        thread = threading.Thread(target=self._capture_named, args=(name,), daemon=True, name=f"screen-{name}")
         with self._frame_lock:
             self._workers[name] = thread
         thread.start()
-        thread.join(SCREEN_JOIN_SEC)
-        if thread.is_alive():
-            self._remember_state(name, box.get("state") or "busy")
-            return None
-        state = box.get("state", "empty")
-        self._remember_state(name, state)
-        return box.get("frame")
+
+    def _capture_named(self, name: str) -> None:
+        try:
+            client = self.connect()
+            container = client.containers.get(name)
+            if not is_ours(container) or container.status != "running":
+                self._remember_state(name, "down")
+                return
+            reloader = getattr(container, "reload", None)
+            if callable(reloader):
+                try:
+                    reloader()
+                except Exception:
+                    pass
+            uptime = container_uptime_sec(container)
+            with self._frame_lock:
+                self._screen_uptime[name] = uptime
+            probe = container.exec_run(guest_argv(["getprop", "sys.boot_completed"], 3), demux=False)
+            code, output = exec_output(probe)
+            if code == 127:
+                probe = container.exec_run(["getprop", "sys.boot_completed"], demux=False)
+                code, output = exec_output(probe)
+            booted = boot_completed(output)
+            if not booted and uptime < 12:
+                self._remember_state(name, "booting")
+                return
+            result = container.exec_run(guest_argv(["screencap", "-p"], SCREEN_JOIN_SEC), demux=False)
+            code, output = exec_output(result)
+            if code == 127:
+                result = container.exec_run(["screencap", "-p"], demux=False)
+                code, output = exec_output(result)
+            start = output.find(b"\x89PNG")
+            if code not in (0, None) or start < 0:
+                self._remember_state(name, "timeout" if code not in (0, None) else "empty")
+                return
+            frame = output[start:]
+            with self._frame_lock:
+                self._frames[name] = (time.time(), frame)
+                self._screen_state[name] = "ready"
+            self._save_disk_frame(name, frame)
+        except (APIError, DockerOpError, NotFound):
+            self._remember_state(name, "down")
+        finally:
+            self._release_capture(name)
+
+    def _screen_loop(self) -> None:
+        while not self._bg_stop.wait(2.5):
+            try:
+                self._sweep_screens()
+            except Exception:
+                logger.debug("captura en segundo plano", exc_info=True)
+
+    def _sweep_screens(self) -> None:
+        try:
+            client = self.connect()
+        except DockerOpError:
+            return
+        try:
+            containers = client.containers.list(
+                filters={"label": f"managed-by={MANAGED_BY}", "status": "running"}
+            )
+        except APIError:
+            return
+        for container in containers:
+            if (container.labels or {}).get("role") == "proxy":
+                continue
+            self._kick_capture(container.name)
 
     def tap(self, instance, x: int, y: int) -> None:
         assert_identity(instance)

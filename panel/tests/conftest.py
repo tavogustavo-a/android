@@ -50,6 +50,10 @@ class FakeDocker:
         if instance.container_name not in self.started:
             self.started.append(instance.container_name)
 
+    def rebuild(self, instance):
+        if instance.container_name not in self.started:
+            self.started.append(instance.container_name)
+
     def remove(self, instance, wipe_volume: bool) -> str:
         self.removed.append((instance.container_name, wipe_volume))
         if instance.container_name in self.started:
@@ -64,6 +68,15 @@ class FakeDocker:
 
     def jpeg_frame(self, instance, max_width=720):
         return None
+
+    def last_frame(self, instance):
+        return None
+
+    def screen_state(self, instance):
+        return "booting"
+
+    def screen_uptime(self, instance):
+        return 0.0
 
     def swipe(self, instance, x1, y1, x2, y2):
         return None

@@ -1,1 +1,0 @@
-"""App de escritorio MultiPremium."""

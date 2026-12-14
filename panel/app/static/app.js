@@ -23,6 +23,40 @@
     syncBoard();
   }
 
+  document.querySelectorAll("[data-range-out]").forEach(function (input) {
+    var out = document.getElementById(input.getAttribute("data-range-out"));
+    function paint() {
+      if (!out) return;
+      out.textContent = input.value + (input.getAttribute("data-suffix") || "");
+    }
+    input.addEventListener("input", paint);
+    paint();
+  });
+  document.querySelectorAll("[data-fill-range]").forEach(function (row) {
+    var name = row.getAttribute("data-fill-range");
+    var form = row.closest("form");
+    var input = form ? form.querySelector('[name="' + name + '"]') : null;
+    if (!input) return;
+    row.querySelectorAll("[data-val]").forEach(function (button) {
+      button.addEventListener("click", function () {
+        input.value = button.getAttribute("data-val");
+        input.dispatchEvent(new Event("input"));
+      });
+    });
+  });
+  document.querySelectorAll("[data-fill-size]").forEach(function (row) {
+    var form = row.closest("form");
+    if (!form) return;
+    row.querySelectorAll("[data-width]").forEach(function (button) {
+      button.addEventListener("click", function () {
+        var width = form.querySelector('[name="width"]');
+        var height = form.querySelector('[name="height"]');
+        if (width) width.value = button.getAttribute("data-width");
+        if (height) height.value = button.getAttribute("data-height");
+      });
+    });
+  });
+
   document.querySelectorAll("[data-confirm]").forEach(function (node) {
     node.addEventListener(node.tagName === "FORM" ? "submit" : "click", function (event) {
       if (!window.confirm(node.getAttribute("data-confirm") || "")) event.preventDefault();
@@ -146,6 +180,7 @@
   }
   function powerKind(url) {
     if (!url) return "";
+    if (url.indexOf("/reconstruir") !== -1 || url.indexOf("/recursos") !== -1) return "rebuild";
     if (url.indexOf("/reiniciar") !== -1) return "restart";
     if (url.indexOf("/iniciar") !== -1) return "start";
     return "";
@@ -154,7 +189,11 @@
     var layer = document.getElementById("powerWait");
     if (!layer) return;
     var label = layer.querySelector("[data-power-label]");
-    if (label) label.textContent = kind === "restart" ? "Reiniciando…" : "Iniciando…";
+    if (label) {
+      label.textContent = kind === "rebuild"
+        ? "Reconstruyendo en segundo plano…"
+        : kind === "restart" ? "Reiniciando…" : "Iniciando…";
+    }
     layer.hidden = false;
   }
   function postAction(url) {
@@ -360,9 +399,28 @@
       root._loop = false;
       if (timer) window.clearTimeout(timer);
       timer = null;
-      if (image.getAttribute("data-stream") === "1") image.removeAttribute("src");
-      image.hidden = true;
+      if (image.getAttribute("data-stream") === "1") {
+        image.removeAttribute("data-stream");
+        if (previous) URL.revokeObjectURL(previous);
+        previous = "";
+        image.src = "/instancias/" + id + "/pantalla-guardada";
+      }
+      image.hidden = !image.getAttribute("src");
     }
+
+    function hasPicture() {
+      return !!(image.getAttribute("src") && image.naturalWidth);
+    }
+
+    image.addEventListener("load", function () {
+      if (image.naturalWidth) image.hidden = false;
+    });
+    image.addEventListener("error", function () {
+      if (image.getAttribute("data-stream") === "1") return;
+      image.removeAttribute("src");
+      if (root.getAttribute("data-running") !== "si") image.hidden = true;
+    });
+    if (image.complete && image.naturalWidth) image.hidden = false;
 
     function point(event) {
       var box = image.getBoundingClientRect();
@@ -373,24 +431,26 @@
       };
     }
 
-    function showBoot(state) {
+    function showBoot(state, uptime) {
+      var seconds = parseInt(uptime || "0", 10) || 0;
+      if (hasPicture()) {
+        image.hidden = false;
+        root.classList.remove("is-cold-boot");
+        return;
+      }
       image.hidden = true;
+      var cold = state === "booting" && seconds < 40;
+      root.classList.toggle("is-cold-boot", cold);
+      if (!cold) return;
       var misses = (root._bootMisses || 0) + 1;
       root._bootMisses = misses;
-      var pct = Math.min(85, 8 + Math.round(misses * 77 / 40));
+      var pct = seconds > 0
+        ? Math.min(95, 8 + Math.round(seconds * 87 / 90))
+        : Math.min(85, 8 + Math.round(misses * 77 / 40));
       var bootLabel = root.querySelector("[data-boot-label]");
       var bootFill = root.querySelector("[data-boot-fill]");
       var bootPct = root.querySelector("[data-boot-pct]");
-      var label = "Preparando la pantalla…";
-      if (state === "booting" || misses > 3) {
-        label = "Android está arrancando. La imagen sale cuando termina el inicio.";
-      }
-      if (state === "busy" || state === "timeout") {
-        label = "Hay una captura en curso. El panel espera esa y no lanza otra.";
-      }
-      if (misses > 24) {
-        label = "La pantalla no responde. Reinicia el entorno desde el panel. stop dentro del contenedor apaga Android.";
-      }
+      var label = "Android está arrancando. La imagen sale cuando termina el inicio.";
       if (bootLabel) bootLabel.textContent = label;
       if (bootFill) bootFill.style.width = pct + "%";
       if (bootPct) bootPct.textContent = pct + "%";
@@ -406,20 +466,22 @@
       fetch("/instancias/" + id + "/pantalla", { cache: "no-store", signal: ctrl.signal })
         .then(function (response) {
           var state = response.headers.get("x-screen-state") || "";
-          if (!response.ok) return { blob: null, state: state };
-          return response.blob().then(function (blob) { return { blob: blob, state: state }; });
+          var uptime = response.headers.get("x-uptime-sec") || "0";
+          if (!response.ok) return { blob: null, state: state, uptime: uptime };
+          return response.blob().then(function (blob) { return { blob: blob, state: state, uptime: uptime }; });
         })
         .then(function (payload) {
           if (!payload || root.getAttribute("data-running") !== "si") return;
           var blob = payload.blob;
           if (!blob || !blob.size) {
-            showBoot(payload.state || "");
+            showBoot(payload.state || "", payload.uptime);
             return;
           }
           root._bootMisses = 0;
           var next = URL.createObjectURL(blob);
           image.src = next;
           image.hidden = false;
+          image.setAttribute("data-stream", "1");
           if (previous) URL.revokeObjectURL(previous);
           previous = next;
         })

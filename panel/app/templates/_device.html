@@ -21,7 +21,7 @@
   <div class="phone phone-lg" data-camera data-live="{{ instance.id }}" data-running="{{ 'si' if instance.is_running or instance.is_booting else '' }}">
     <span class="bezel">
       <span class="screen">
-        <img class="live-screen" alt="" hidden>
+        <img class="live-screen" src="/instancias/{{ instance.id }}/pantalla-guardada" alt="" hidden>
         <span class="boot-note">
           <span class="power-spin" aria-hidden="true"></span>
           <span data-boot-label>Preparando la pantalla…</span>
@@ -43,6 +43,7 @@
   <a class="phone" href="/instancias/{{ instance.id }}" aria-label="Abrir {{ instance.name }}">
     <span class="bezel">
       <span class="screen">
+        <img class="saved-screen" src="/instancias/{{ instance.id }}/pantalla-guardada" alt="" onerror="this.remove()">
         <span class="statusbar"><span>12:30</span><span class="signals"></span></span>
         <span class="gsearch">Google</span>
         <span class="dock" aria-hidden="true">

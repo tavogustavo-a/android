@@ -4,8 +4,8 @@ venv/
 __pycache__/
 *.pyc
 .pytest_cache/
-multipremium/build/
-multipremium/dist/
+# MultiPremium es otro repositorio. No se sube con el panel.
+multipremium/
 .mypy_cache/
 data/
 panel/data/

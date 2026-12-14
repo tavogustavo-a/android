@@ -34,6 +34,8 @@ ACTION_LABELS = {
     "instancia_iniciar": "Inició un entorno",
     "instancia_detener": "Detuvo un entorno",
     "instancia_reiniciar": "Reinició un entorno",
+    "instancia_reconstruir": "Reconstruyó un entorno",
+    "instancia_recursos": "Cambió RAM, CPU o pantalla",
     "instancia_eliminar": "Eliminó un entorno",
     "instancia_error": "Error en un entorno",
     "usuario_crear": "Creó un usuario",

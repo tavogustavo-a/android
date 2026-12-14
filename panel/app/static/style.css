@@ -522,6 +522,18 @@ body:not(.nav-open) .nav-label {
 .phone-lg .dock i { width: 28px; height: 28px; border-radius: 8px; }
 .camera-view { position: absolute; inset: 0; z-index: 4; width: 100%; height: 100%; object-fit: cover; background: #000; }
 .live-screen { position: absolute; inset: 0; z-index: 3; width: 100%; height: 100%; object-fit: fill; cursor: pointer; background: #111; }
+.saved-screen {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  background: #111;
+}
+.phone:has(.saved-screen) .statusbar,
+.phone:has(.saved-screen) .gsearch,
+.phone:has(.saved-screen) .dock { visibility: hidden; }
 .boot-note {
   display: none;
   position: absolute;
@@ -551,14 +563,16 @@ body:not(.nav-open) .nav-label {
   border-radius: inherit;
   background: #1a4f86;
 }
-.phone-lg[data-running="si"]:has(.live-screen[hidden]) .boot-note { display: grid; }
-.phone-lg[data-running="si"]:has(.live-screen[hidden]) .statusbar,
-.phone-lg[data-running="si"]:has(.live-screen[hidden]) .gsearch,
-.phone-lg[data-running="si"]:has(.live-screen[hidden]) .dock,
+.phone-lg[data-running="si"] .screen {
+  background: #111;
+}
+.phone-lg[data-running="si"] .screen::before,
+.phone-lg[data-running="si"] .screen::after { display: none; }
+.phone-lg[data-running="si"] .statusbar,
+.phone-lg[data-running="si"] .gsearch,
+.phone-lg[data-running="si"] .dock { visibility: hidden; }
 .phone-lg[data-running="si"]:has(.live-screen[hidden]) .camera-btn { visibility: hidden; }
-.phone-lg[data-running="si"]:has(.live-screen:not([hidden])) .statusbar,
-.phone-lg[data-running="si"]:has(.live-screen:not([hidden])) .gsearch,
-.phone-lg[data-running="si"]:has(.live-screen:not([hidden])) .dock { visibility: hidden; }
+.phone-lg.is-cold-boot:has(.live-screen[hidden]) .boot-note { display: grid; }
 .camera-btn {
   position: absolute;
   z-index: 3;
@@ -659,6 +673,27 @@ th { color: var(--muted); font-size: 11px; letter-spacing: .04em; text-transform
 }
 .btn-ghost { background: transparent; color: var(--ink); border: 1px solid #3a4a5c; }
 button.btn.btn-danger { background: #e23d3d; color: #fff; }
+.resource-form { display: grid; gap: 12px; margin-top: 10px; }
+.resource-rebuild { margin-top: 12px; align-items: flex-start; }
+.range-line {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 12px;
+  align-items: center;
+}
+.range-line input[type="range"] { padding: 0; height: 28px; accent-color: var(--blue); }
+.range-line strong { min-width: 88px; text-align: right; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chips button {
+  background: #1b2633;
+  color: var(--ink);
+  border: 1px solid #3a4a5c;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font: inherit;
+  cursor: pointer;
+}
+.chips button:hover { border-color: var(--blue); }
 .form { display: grid; gap: 14px; }
 .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .span-2 { grid-column: 1 / -1; }

@@ -28,7 +28,8 @@ ls /dev/binderfs
 echo "binder_linux" | sudo tee /etc/modules-load.d/binder.conf
 echo 'options binder_linux devices="binder,hwbinder,vndbinder"' | sudo tee /etc/modprobe.d/binder.conf
 grep -q '/dev/binderfs' /etc/fstab || echo 'binder /dev/binderfs binder defaults 0 0' | sudo tee -a /etc/fstab
-## Después de montar, reinicia el dispositivo desde el panel.
+## Después de montar, en el panel pulsa Reiniciar.
+## No ejecutes "stop" dentro del contenedor: eso apaga Android.
 ``````````````````````````````````````````````````````````
 ## 2. Clonar proyecto
 ## Entra con el usuario android.

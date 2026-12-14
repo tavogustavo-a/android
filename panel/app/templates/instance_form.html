@@ -65,8 +65,8 @@
       <span class="help">Solo las tres versiones más recientes, en 64 bits: Android 16, 15 y 14.</span>
     </label>
     <label>Memoria (MB)
-      <input name="memory_mb" type="number" min="1024" max="6144" step="128" value="{{ form.memory_mb }}" required>
-      <span class="help">1536 MB es el punto de partida. Cincuenta entornos a este tamaño piden más de 64 GB; la escala se decide midiendo.</span>
+      <input name="memory_mb" type="number" min="1024" max="8192" step="128" value="{{ form.memory_mb }}" required>
+      <span class="help">1536 MB es el punto de partida. Puedes subir hasta 8 GB. Cincuenta entornos a 1536 MB piden más de 64 GB.</span>
     </label>
     <label>CPU
       <input name="cpu" type="number" min="0.5" max="4" step="0.5" value="{{ form.cpu }}" required>

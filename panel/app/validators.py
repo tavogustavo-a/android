@@ -21,7 +21,7 @@ ALLOWED_IMAGES = {value for value, _label in IMAGE_CHOICES}
 IMAGE_LABELS = {value: label for value, label in IMAGE_CHOICES}
 
 LIMITS = {
-    "memory_mb": (1024, 6144),
+    "memory_mb": (1024, 8192),
     "width": (480, 1080),
     "height": (800, 1920),
     "dpi": (160, 480),
