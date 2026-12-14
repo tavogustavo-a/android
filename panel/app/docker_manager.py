@@ -572,9 +572,14 @@ class DockerService:
 
     def remove(self, instance, wipe_volume: bool) -> str:
         assert_identity(instance)
+        with self._lock_for(instance.container_name):
+            return self._remove_locked(instance, wipe_volume)
+
+    def _remove_locked(self, instance, wipe_volume: bool) -> str:
         try:
             client = self.connect()
         except DockerOpError:
+            self._forget_screen(instance.container_name)
             if instance.container_created:
                 raise
             return "sin_docker"
@@ -593,19 +598,27 @@ class DockerService:
                     self._wait_container_gone(client, instance.container_name)
                 else:
                     raise DockerOpError(clean_error(exc)) from exc
+        self._wait_container_gone(client, instance.container_name, seconds=20)
         self._remove_sidecar(client, instance)
+        leftover = False
         if wipe_volume:
+            leftover = not self._wipe_volume(client, instance.volume_name)
+        self._forget_screen(instance.container_name)
+        return "volumen" if leftover else "ok"
+
+    def _wipe_volume(self, client, volume_name: str) -> bool:
+        for _ in range(8):
             try:
-                volume = client.volumes.get(instance.volume_name)
+                volume = client.volumes.get(volume_name)
             except NotFound:
-                volume = None
-            if volume is not None:
-                try:
-                    volume.remove(force=True)
-                except APIError as exc:
-                    raise DockerOpError(clean_error(exc)) from exc
-            self._forget_screen(instance.container_name)
-        return "ok"
+                return True
+            try:
+                volume.remove(force=True)
+                return True
+            except APIError:
+                time.sleep(0.4)
+        logger.warning("no se pudo borrar el volumen %s", volume_name)
+        return False
 
     def screen_state(self, instance) -> str:
         with self._frame_lock:
@@ -657,10 +670,11 @@ class DockerService:
         path = self._screen_path(name)
         if path is None:
             return
-        try:
-            path.unlink(missing_ok=True)
-        except OSError:
-            pass
+        for victim in (path, path.with_suffix(".tmp")):
+            try:
+                victim.unlink(missing_ok=True)
+            except OSError:
+                pass
 
     def _peek_frame(self, name: str) -> bytes | None:
         with self._frame_lock:

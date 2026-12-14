@@ -108,8 +108,8 @@ class Instance(Base):
 class UserDevice(Base):
     __tablename__ = "user_devices"
 
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
-    instance_id: Mapped[int] = mapped_column(ForeignKey("instances.id"), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    instance_id: Mapped[int] = mapped_column(ForeignKey("instances.id", ondelete="CASCADE"), primary_key=True)
 
 
 class UserFolder(Base):
@@ -139,7 +139,7 @@ class DeviceSnapshot(Base):
     __tablename__ = "device_snapshots"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    instance_id: Mapped[int] = mapped_column(ForeignKey("instances.id"), index=True)
+    instance_id: Mapped[int] = mapped_column(ForeignKey("instances.id", ondelete="CASCADE"), index=True)
     label: Mapped[str] = mapped_column(String(40), default="")
     filename: Mapped[str] = mapped_column(String(80))
     size_mb: Mapped[int] = mapped_column(Integer, default=0)

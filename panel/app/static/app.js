@@ -535,7 +535,40 @@
   document.addEventListener("submit", function (event) {
     var form = event.target;
     if (!form || form.tagName !== "FORM") return;
-    var kind = powerKind(form.getAttribute("action") || "");
+    var action = form.getAttribute("action") || "";
+    if (/\/instancias\/\d+\/eliminar\/?$/.test(action)) {
+      event.preventDefault();
+      if (form.getAttribute("data-busy") === "si") return;
+      form.setAttribute("data-busy", "si");
+      var modal = form.closest(".modal");
+      if (modal) modal.classList.add("is-hidden");
+      var idMatch = action.match(/\/instancias\/(\d+)\/eliminar/);
+      var id = idMatch ? idMatch[1] : "";
+      fetch(action, {
+        method: "POST",
+        body: new FormData(form),
+        credentials: "same-origin",
+        headers: { Accept: "application/json" }
+      })
+        .then(function (response) { return response.json().catch(function () { return {}; }); })
+        .then(function (data) {
+          form.removeAttribute("data-busy");
+          if (id) {
+            document.querySelectorAll('.device-line[data-id="' + id + '"]').forEach(function (line) {
+              line.remove();
+            });
+          }
+          if (location.pathname.indexOf("/instancias/") === 0 && location.pathname.split("/").length > 2) {
+            location.href = (data && data.redirect) || "/instancias";
+          }
+        })
+        .catch(function () {
+          form.removeAttribute("data-busy");
+          location.href = "/instancias";
+        });
+      return;
+    }
+    var kind = powerKind(action);
     if (!kind) return;
     event.preventDefault();
     if (form.getAttribute("data-busy") === "si") return;

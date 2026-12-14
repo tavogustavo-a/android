@@ -614,6 +614,22 @@ def test_device_list_renders_as_a_status_line():
     assert 'class="phone"' not in off
 
 
+def test_wipe_instance_store_removes_screens_and_snapshots(tmp_path):
+    from app.snapshots import wipe_instance_store
+
+    shots = tmp_path / "screens"
+    shots.mkdir()
+    (shots / "redroid-e2.png").write_bytes(b"png")
+    (shots / "redroid-e2.tmp").write_bytes(b"tmp")
+    copies = tmp_path / "snapshots" / "2"
+    copies.mkdir(parents=True)
+    (copies / "20260101-010101.tar.gz").write_bytes(b"gz")
+    wipe_instance_store(tmp_path, 2, "redroid-e2")
+    assert not (shots / "redroid-e2.png").exists()
+    assert not (shots / "redroid-e2.tmp").exists()
+    assert not copies.exists()
+
+
 def test_gear_delete_opens_a_confirm_modal():
     html = (ROOT / "panel" / "app" / "templates" / "base.html").read_text(encoding="utf-8")
     js = (ROOT / "panel" / "app" / "static" / "app.js").read_text(encoding="utf-8")

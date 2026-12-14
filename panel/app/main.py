@@ -13,6 +13,7 @@ import sys
 import threading
 import time
 import urllib.request
+from types import SimpleNamespace
 from contextlib import asynccontextmanager
 from datetime import timedelta
 from pathlib import Path
@@ -42,7 +43,7 @@ from app.docker_manager import DockerOpError, DockerService, expected_container_
 from app.metrics_export import current_metrics
 from app.models import AuditLog, Board, DeviceProfile, DeviceSnapshot, Folder, Instance, Proxy, Setting, User, UserDevice, UserFolder
 from app.profiles import apply_profile, dumps_profile, export_profile, loads_profile
-from app.snapshots import MAX_PER_DEVICE, archive_path, snapshot_root
+from app.snapshots import MAX_PER_DEVICE, archive_path, snapshot_root, wipe_instance_store
 from app.proxy_util import (
     country_flag,
     error_text,
@@ -464,12 +465,13 @@ def run_power_job(factory, docker, user_id: int | None, instance_id: int, action
     db = factory()
     try:
         instance = db.get(Instance, instance_id)
-        if instance is None:
+        if instance is None or instance.status == "eliminando":
             return
         user = db.get(User, user_id) if user_id else None
         bind_guest_proxy(db, instance)
         if "16.0.0" in (instance.image or ""):
             instance.image = "redroid/redroid:15.0.0_64only-latest"
+            db.commit()
         verbs = {
             "start": (docker.start, "en_ejecucion", "instancia_iniciar"),
             "stop": (docker.stop, "detenida", "instancia_detener"),
@@ -480,29 +482,57 @@ def run_power_job(factory, docker, user_id: int | None, instance_id: int, action
         try:
             function(instance)
         except DockerOpError as exc:
+            live = db.get(Instance, instance_id)
+            if live is None or live.status == "eliminando":
+                return
             message = str(exc)
-            if "no está disponible" in message and not instance.container_created:
-                instance.status = "detenida"
-                instance.last_error = ""
+            if "no está disponible" in message and not live.container_created:
+                live.status = "detenida"
+                live.last_error = ""
             else:
-                instance.status = "error"
-                instance.last_error = message[:500]
-            instance.power_job = ""
-            instance.container_created = bool(instance.container_created or docker.owns_container(instance))
-            instance.updated_at = utcnow()
-            add_audit(db, user, "instancia_error", instance.name, message)
+                live.status = "error"
+                live.last_error = message[:500]
+            live.power_job = ""
+            live.container_created = bool(live.container_created or docker.owns_container(live))
+            live.updated_at = utcnow()
+            add_audit(db, user, "instancia_error", live.name, message)
             db.commit()
             return
-        instance.status = status
-        instance.power_job = ""
-        instance.last_error = ""
+        live = db.get(Instance, instance_id)
+        if live is None or live.status == "eliminando":
+            try:
+                docker.remove(instance, True)
+            except Exception:
+                logger.exception("no se pudo limpiar Docker tras borrar %s", instance_id)
+            return
+        live.status = status
+        live.power_job = ""
+        live.last_error = ""
         if action != "stop":
-            instance.container_created = True
-        instance.updated_at = utcnow()
-        add_audit(db, user, audit_action, instance.name, "")
+            live.container_created = True
+        live.updated_at = utcnow()
+        add_audit(db, user, audit_action, live.name, "")
         db.commit()
     finally:
         db.close()
+
+
+def purge_instance_runtime(docker, data_dir: Path, *, instance_id: int, name: str, container_name: str, volume_name: str, image: str) -> str:
+    ghost = SimpleNamespace(
+        name=name,
+        container_name=container_name,
+        volume_name=volume_name,
+        image=image,
+        container_created=True,
+    )
+    outcome = "ok"
+    try:
+        outcome = docker.remove(ghost, True)
+    except Exception:
+        logger.exception("no se pudo borrar Docker de %s", name)
+        outcome = "error"
+    wipe_instance_store(data_dir, instance_id, container_name)
+    return outcome
 
 
 def _wants_json(request: Request) -> bool:
@@ -1581,19 +1611,60 @@ def delete_instance(
     if confirm != "si":
         flash(request, "Marca la confirmación para eliminar el entorno.", "error")
         return redirect(f"/instancias/{instance.id}")
-    try:
-        outcome = request.app.state.docker.remove(instance, True)
-    except DockerOpError as exc:
-        flash(request, str(exc), "error")
-        return redirect(f"/instancias/{instance.id}")
-    name = instance.name
-    detail = "El contenedor ajeno se dejó intacto." if outcome == "ajeno" else ""
-    db.execute(delete(DeviceSnapshot).where(DeviceSnapshot.instance_id == instance.id))
-    db.execute(delete(UserDevice).where(UserDevice.instance_id == instance.id))
-    db.delete(instance)
-    add_audit(db, user, "instancia_eliminar", name, detail)
+    instance.status = "eliminando"
+    instance.power_job = ""
+    instance.updated_at = utcnow()
     db.commit()
-    flash(request, "Entorno eliminado." if outcome != "ajeno" else "Registro eliminado. El contenedor ajeno sigue en Docker.", "ok")
+    name = instance.name
+    container_name = instance.container_name
+    volume_name = instance.volume_name
+    image = instance.image
+    instance_pk = instance.id
+    data_dir = request.app.state.settings.data_dir
+    wipe_instance_store(data_dir, instance_pk, container_name)
+    db.execute(delete(DeviceSnapshot).where(DeviceSnapshot.instance_id == instance_pk))
+    db.execute(delete(UserDevice).where(UserDevice.instance_id == instance_pk))
+    row = db.get(Instance, instance_pk)
+    if row is not None:
+        db.delete(row)
+    add_audit(db, user, "instancia_eliminar", name, "")
+    db.commit()
+    job_args = (
+        request.app.state.docker,
+        data_dir,
+        instance_pk,
+        name,
+        container_name,
+        volume_name,
+        image,
+    )
+    if request.app.state.settings.env == "test":
+        purge_instance_runtime(
+            job_args[0],
+            job_args[1],
+            instance_id=job_args[2],
+            name=job_args[3],
+            container_name=job_args[4],
+            volume_name=job_args[5],
+            image=job_args[6],
+        )
+    else:
+        threading.Thread(
+            target=purge_instance_runtime,
+            kwargs={
+                "docker": job_args[0],
+                "data_dir": job_args[1],
+                "instance_id": job_args[2],
+                "name": job_args[3],
+                "container_name": job_args[4],
+                "volume_name": job_args[5],
+                "image": job_args[6],
+            },
+            name=f"delete-{instance_pk}",
+            daemon=True,
+        ).start()
+    if _wants_json(request):
+        return JSONResponse({"ok": True, "redirect": "/instancias"})
     return redirect("/instancias")
 
 
