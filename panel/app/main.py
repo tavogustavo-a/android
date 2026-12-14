@@ -23,6 +23,7 @@ from fastapi import APIRouter, Depends, FastAPI, File, Form, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import delete, func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from starlette.datastructures import MutableHeaders
 from starlette.middleware.sessions import SessionMiddleware
@@ -30,7 +31,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from app.backup import backup_worker, create_backup, list_backups
 from app.config import load_settings
 from app.host_stats import capacity_warnings, host_snapshot
-from app.database import create_session_factory, ensure_admin, utcnow
+from app.database import create_session_factory, ensure_admin, sync_users, utcnow
 from app.mailer import send_reset_email, smtp_ready
 from app.totp import new_secret, provisioning_uri, qr_svg, verify_code
 from app.device_identity import (
@@ -277,9 +278,12 @@ def purge_audit(db: Session) -> None:
 
 
 def add_audit(db: Session, user: User | None, action: str, target: str = "", detail: str = "") -> None:
+    user_id = user.id if user else None
+    if user_id is not None and db.get(User, user_id) is None:
+        user_id = None
     db.add(
         AuditLog(
-            user_id=user.id if user else None,
+            user_id=user_id,
             username=user.username if user else "",
             action=action,
             target=(target or "")[:64],
@@ -1317,7 +1321,7 @@ async def create_instance(
         power_job="",
         last_error="",
         container_created=False,
-        created_by_id=user.id,
+        created_by_id=user.id if db.get(User, user.id) else None,
         created_at=utcnow(),
         updated_at=utcnow(),
         folder_id=int(form["folder_id"]) if form.get("folder_id") and db.get(Folder, int(form["folder_id"])) else ensure_otros(db).id,
@@ -1325,9 +1329,16 @@ async def create_instance(
     )
     apply_identity_to_instance(instance, identity)
     db.add(instance)
-    db.flush()
-    add_audit(db, user, "instancia_crear", instance.name, instance.image)
-    db.commit()
+    try:
+        db.flush()
+        add_audit(db, user, "instancia_crear", instance.name, instance.image)
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        errors.append("No se pudo guardar el entorno. Prueba otro nombre o recarga la página.")
+        return render_instance_form(
+            request, user, db, form, errors, mode="nuevo", action="/instancias", editing=False
+        )
     return redirect(f"/instancias/{instance.id}")
 
 
@@ -2888,6 +2899,7 @@ def init_app_state(app: FastAPI, settings) -> None:
         _player_engine, player_factory = create_session_factory(player_url)
         app.state.PlayerEngine = _player_engine
         app.state.PlayerSession = player_factory
+        sync_users(session_factory, player_factory)
     db = session_factory()
     try:
         purge_audit(db)

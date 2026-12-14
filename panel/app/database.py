@@ -83,6 +83,23 @@ def _ensure_instance_columns(engine) -> None:
             conn.exec_driver_sql("ALTER TABLE instances ADD COLUMN power_job VARCHAR(24) DEFAULT ''")
 
 
+def sync_users(source_factory, dest_factory) -> None:
+    """Copia usuarios del panel a la base de dispositivos para que las claves foráneas existan."""
+    if source_factory is dest_factory:
+        return
+    source = source_factory()
+    dest = dest_factory()
+    try:
+        rows = list(source.scalars(select(User)).all())
+        for user in rows:
+            payload = {column.key: getattr(user, column.key) for column in User.__table__.columns}
+            dest.merge(User(**payload))
+        dest.commit()
+    finally:
+        source.close()
+        dest.close()
+
+
 def ensure_admin(session_factory, settings) -> None:
     db = session_factory()
     try:
