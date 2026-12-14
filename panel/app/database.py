@@ -4,11 +4,39 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from sqlalchemy import create_engine, event, select
+from sqlalchemy import create_engine, event, inspect, select, text
 from sqlalchemy.orm import sessionmaker
 
+from app.config import is_sqlite_url
 from app.models import Base, User
 from app.security import hash_password
+
+USER_COLUMNS = {
+    "email": "VARCHAR(120) DEFAULT ''",
+    "twofa_enabled": "BOOLEAN DEFAULT FALSE",
+    "twofa_secret": "VARCHAR(64) DEFAULT ''",
+    "reset_token": "VARCHAR(100) DEFAULT ''",
+    "reset_token_at": "TIMESTAMP WITH TIME ZONE",
+    "reset_count": "INTEGER DEFAULT 0",
+}
+INSTANCE_COLUMNS = {
+    "folder_id": "INTEGER",
+    "proxy_id": "INTEGER",
+    "board_id": "INTEGER",
+    "identity_brand": "VARCHAR(80) DEFAULT ''",
+    "identity_manufacturer": "VARCHAR(80) DEFAULT ''",
+    "identity_model": "VARCHAR(80) DEFAULT ''",
+    "identity_product_name": "VARCHAR(80) DEFAULT ''",
+    "identity_device": "VARCHAR(80) DEFAULT ''",
+    "identity_serial": "VARCHAR(64) DEFAULT ''",
+    "identity_wifi_mac": "VARCHAR(17) DEFAULT ''",
+    "identity_android_id": "VARCHAR(16) DEFAULT ''",
+    "identity_imei": "VARCHAR(20) DEFAULT ''",
+    "identity_sensor_accel": "BOOLEAN DEFAULT TRUE",
+    "identity_sensor_gyro": "BOOLEAN DEFAULT TRUE",
+    "identity_sensor_light": "BOOLEAN DEFAULT TRUE",
+    "power_job": "VARCHAR(24) DEFAULT ''",
+}
 
 
 def utcnow() -> datetime:
@@ -16,9 +44,14 @@ def utcnow() -> datetime:
 
 
 def create_session_factory(database_url: str):
-    connect_args = {"check_same_thread": False} if database_url.startswith("sqlite") else {}
-    engine = create_engine(database_url, connect_args=connect_args)
-    if database_url.startswith("sqlite"):
+    kwargs: dict = {"pool_pre_ping": True}
+    if is_sqlite_url(database_url):
+        kwargs["connect_args"] = {"check_same_thread": False}
+    else:
+        kwargs["pool_size"] = 5
+        kwargs["max_overflow"] = 10
+    engine = create_engine(database_url, **kwargs)
+    if is_sqlite_url(database_url):
 
         @event.listens_for(engine, "connect")
         def _sqlite_fk(dbapi_conn, _connection_record) -> None:
@@ -27,60 +60,36 @@ def create_session_factory(database_url: str):
             cursor.close()
 
     Base.metadata.create_all(engine)
-    _ensure_user_columns(engine)
-    _ensure_instance_columns(engine)
+    _ensure_columns(engine, "users", USER_COLUMNS)
+    _ensure_columns(engine, "instances", INSTANCE_COLUMNS)
     factory = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
     return engine, factory
 
 
-def _ensure_user_columns(engine) -> None:
-    if not str(engine.url).startswith("sqlite"):
+def _column_names(engine, table: str) -> set[str]:
+    inspector = inspect(engine)
+    if table not in inspector.get_table_names():
+        return set()
+    return {column["name"] for column in inspector.get_columns(table)}
+
+
+def _ensure_columns(engine, table: str, columns: dict[str, str]) -> None:
+    existing = _column_names(engine, table)
+    if not existing:
         return
-    columns = {
-        "email": "VARCHAR(120) DEFAULT ''",
-        "twofa_enabled": "BOOLEAN DEFAULT 0",
-        "twofa_secret": "VARCHAR(64) DEFAULT ''",
-        "reset_token": "VARCHAR(100) DEFAULT ''",
-        "reset_token_at": "DATETIME",
-        "reset_count": "INTEGER DEFAULT 0",
-    }
+    sqlite = engine.dialect.name == "sqlite"
     with engine.begin() as conn:
-        existing = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(users)").fetchall()}
         for name, ddl in columns.items():
-            if name not in existing:
-                conn.exec_driver_sql(f"ALTER TABLE users ADD COLUMN {name} {ddl}")
-
-
-def _ensure_instance_columns(engine) -> None:
-    if not str(engine.url).startswith("sqlite"):
-        return
-    with engine.begin() as conn:
-        existing = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(instances)").fetchall()}
-        if "folder_id" not in existing:
-            conn.exec_driver_sql("ALTER TABLE instances ADD COLUMN folder_id INTEGER")
-        if "proxy_id" not in existing:
-            conn.exec_driver_sql("ALTER TABLE instances ADD COLUMN proxy_id INTEGER")
-        if "board_id" not in existing:
-            conn.exec_driver_sql("ALTER TABLE instances ADD COLUMN board_id INTEGER")
-        identity_columns = {
-            "identity_brand": "VARCHAR(80) DEFAULT ''",
-            "identity_manufacturer": "VARCHAR(80) DEFAULT ''",
-            "identity_model": "VARCHAR(80) DEFAULT ''",
-            "identity_product_name": "VARCHAR(80) DEFAULT ''",
-            "identity_device": "VARCHAR(80) DEFAULT ''",
-            "identity_serial": "VARCHAR(64) DEFAULT ''",
-            "identity_wifi_mac": "VARCHAR(17) DEFAULT ''",
-            "identity_android_id": "VARCHAR(16) DEFAULT ''",
-            "identity_imei": "VARCHAR(20) DEFAULT ''",
-            "identity_sensor_accel": "BOOLEAN DEFAULT 1",
-            "identity_sensor_gyro": "BOOLEAN DEFAULT 1",
-            "identity_sensor_light": "BOOLEAN DEFAULT 1",
-        }
-        for column, ddl in identity_columns.items():
-            if column not in existing:
-                conn.exec_driver_sql(f"ALTER TABLE instances ADD COLUMN {column} {ddl}")
-        if "power_job" not in existing:
-            conn.exec_driver_sql("ALTER TABLE instances ADD COLUMN power_job VARCHAR(24) DEFAULT ''")
+            if name in existing:
+                continue
+            definition = ddl
+            if sqlite:
+                definition = (
+                    definition.replace("TIMESTAMP WITH TIME ZONE", "DATETIME")
+                    .replace(" DEFAULT TRUE", " DEFAULT 1")
+                    .replace(" DEFAULT FALSE", " DEFAULT 0")
+                )
+            conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {definition}"))
 
 
 def sync_users(source_factory, dest_factory) -> None:

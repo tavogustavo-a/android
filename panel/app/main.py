@@ -29,7 +29,7 @@ from starlette.datastructures import MutableHeaders
 from starlette.middleware.sessions import SessionMiddleware
 
 from app.backup import backup_worker, create_backup, list_backups
-from app.config import load_settings
+from app.config import is_sqlite_url, load_settings
 from app.host_stats import capacity_warnings, host_snapshot
 from app.database import create_session_factory, ensure_admin, sync_users, utcnow
 from app.mailer import send_reset_email, smtp_ready
@@ -2888,7 +2888,7 @@ def init_app_state(app: FastAPI, settings) -> None:
     )
     app.state.limiter = LoginLimiter()
     ensure_admin(session_factory, settings)
-    if settings.env == "test":
+    if settings.env == "test" or not is_sqlite_url(settings.database_url):
         app.state.PlayerSession = session_factory
     else:
         player_file = settings.data_dir / "dispositivos.db"

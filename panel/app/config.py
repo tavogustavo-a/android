@@ -17,6 +17,19 @@ EXAMPLE_ADMIN_PASSWORD = "cambia-esta-clave"
 USER_RE_SOURCE = r"^[a-z][a-z0-9_-]{2,31}$"
 
 
+def is_sqlite_url(database_url: str) -> bool:
+    return (database_url or "").startswith("sqlite")
+
+
+def normalize_database_url(database_url: str) -> str:
+    url = (database_url or "").strip()
+    if url.startswith("postgres://"):
+        url = "postgresql://" + url[len("postgres://") :]
+    if url.startswith("postgresql://") and "+psycopg" not in url.split("://", 1)[0]:
+        url = "postgresql+psycopg://" + url[len("postgresql://") :]
+    return url
+
+
 def load_dotenv(path: Path) -> None:
     if not path.is_file():
         return
@@ -108,7 +121,7 @@ def load_settings() -> Settings:
 
     data_dir = Path(os.environ.get("DATA_DIR", str(PROJECT_DIR / "data"))).expanduser()
     data_dir.mkdir(parents=True, exist_ok=True)
-    database_url = os.environ.get("DATABASE_URL", "").strip()
+    database_url = normalize_database_url(os.environ.get("DATABASE_URL", "").strip())
     if not database_url:
         database_url = f"sqlite:///{(data_dir / 'panel.db').as_posix()}"
 

@@ -59,7 +59,8 @@ Compose publica el panel en `127.0.0.1:8080`. Entra con un túnel SSH o pon HTTP
 Recomendado en el servidor:
 
 - `sudo bash scripts/configurar-firewall.sh` — UFW: SSH, 80/443; el panel no se expone.
-- `BACKUP_INTERVAL_HOURS` y `BACKUP_KEEP` en `.env` — copias de SQLite en `data/backups/`.
+- En producción, `DATABASE_URL` apunta a un PostgreSQL propio (`android_panel`). No uses la base de tupremiumm: mismo servidor, otro rol y otra base. Sin `DATABASE_URL`, el panel cae a SQLite local (desarrollo).
+- `BACKUP_INTERVAL_HOURS` y `BACKUP_KEEP` copian SQLite en `data/backups/`. Con PostgreSQL usa `pg_dump` de esa base (ver `servidor_android.txt`).
 - Página **Servidor** y `GET /api/servidor/host` — RAM/CPU en vivo; al encender dispositivos se frena si el host pasa ~85 % RAM o la CPU está saturada.
 - Opcional: `SALUD_TOKEN` para que `GET /salud?token=…` lo use un monitor externo.
 - `GET /metrics` para Prometheus y `deploy/prometheus-alerts.yml`. En producción define `METRICS_TOKEN`. `ALERT_WEBHOOK_URL` recibe un POST cuando aparece una alerta.

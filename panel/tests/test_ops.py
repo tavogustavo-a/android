@@ -2,7 +2,7 @@ import sqlite3
 from pathlib import Path
 
 from app.backup import backup_filename, create_backup, prune_backups, run_sqlite_backup
-from app.config import Settings
+from app.config import Settings, normalize_database_url
 from app.host_stats import HOST_RAM_CAP, capacity_warnings, host_snapshot, parse_meminfo
 
 
@@ -77,6 +77,35 @@ def test_capacity_warnings_use_ram_cap():
         allocated_cpu=1,
     )
     assert any("RAM" in item for item in live)
+
+
+def test_normalize_database_url_uses_psycopg():
+    assert normalize_database_url("postgres://u:p@127.0.0.1:5432/android_panel") == (
+        "postgresql+psycopg://u:p@127.0.0.1:5432/android_panel"
+    )
+    assert normalize_database_url("postgresql://u:p@host/db").startswith("postgresql+psycopg://")
+    assert normalize_database_url("postgresql+psycopg://u:p@host/db").startswith("postgresql+psycopg://")
+
+
+def test_create_backup_skips_postgres(tmp_path):
+    settings = Settings(
+        env="test",
+        session_secret="x" * 32,
+        session_secure=False,
+        trust_proxy=False,
+        database_url="postgresql+psycopg://android_panel:x@127.0.0.1:5432/android_panel",
+        data_dir=tmp_path,
+        admin_username="admin",
+        admin_password="clave-de-prueba",
+        using_default_password=False,
+        max_instances=50,
+        backup_interval_hours=0,
+        backup_keep=2,
+        salud_token="",
+    )
+    result = create_backup(settings)
+    assert result["ok"] is False
+    assert "PostgreSQL" in result["message"]
 
 
 def test_prune_backups(tmp_path):

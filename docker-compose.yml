@@ -13,6 +13,8 @@ services:
     environment:
       APP_ENV: production
       DATA_DIR: /app/data
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - panel-data:/app/data
       - /var/run/docker.sock:/var/run/docker.sock

@@ -74,8 +74,13 @@ def prune_backups(directory: Path, keep: int) -> list[Path]:
 
 def create_backup(settings) -> dict:
     source = sqlite_path_from_url(settings.database_url)
-    if source is None or not source.is_file():
-        return {"ok": False, "message": "Solo hay copias automáticas con SQLite local."}
+    if source is None:
+        return {
+            "ok": False,
+            "message": "PostgreSQL no usa el respaldo de archivo del panel. Usa pg_dump de la base android_panel.",
+        }
+    if not source.is_file():
+        return {"ok": False, "message": "No está el archivo de SQLite para copiar."}
     directory = backup_dir_for(settings.data_dir)
     destination = directory / backup_filename()
     try:
