@@ -47,6 +47,7 @@ from app.proxy_util import (
     country_flag,
     error_text,
     parse_proxy_lines,
+    place_for_country,
     proxy_display,
     test_proxy,
 )
@@ -67,6 +68,7 @@ from app.present import (
 )
 from app.security import LoginLimiter, hash_password, tokens_match, verify_password
 from app.validators import (
+    ALLOWED_IMAGES,
     IMAGE_CHOICES,
     IMAGE_LABELS,
     default_form,
@@ -437,6 +439,25 @@ def render_instance_form(
 
 def bind_guest_proxy(db: Session, instance: Instance) -> None:
     instance.guest_proxy = db.get(Proxy, instance.proxy_id) if instance.proxy_id else None
+    proxy = instance.guest_proxy
+    country = getattr(proxy, "country_code", "") if proxy else ""
+    zone, locale = place_for_country(country)
+    instance.place_country = (country or "").strip().upper()
+    instance.place_zone = zone
+    instance.place_locale = locale
+
+
+async def posted_instance_form(request: Request, *, name: str = "") -> dict[str, str]:
+    body = await request.form()
+    form = submitted_form(body)
+    if name:
+        form["name"] = name
+    for key in ("folder_id", "board_id", "board_name", "board_memory_mb", "board_cpu", "restart"):
+        raw = body.get(key)
+        if raw is None or hasattr(raw, "filename"):
+            continue
+        form[key] = str(raw).strip()
+    return form
 
 
 def run_power_job(factory, docker, user_id: int | None, instance_id: int, action: str) -> None:
@@ -449,6 +470,7 @@ def run_power_job(factory, docker, user_id: int | None, instance_id: int, action
         bind_guest_proxy(db, instance)
         verbs = {
             "start": (docker.start, "en_ejecucion", "instancia_iniciar"),
+            "stop": (docker.stop, "detenida", "instancia_detener"),
             "restart": (docker.restart, "en_ejecucion", "instancia_reiniciar"),
             "rebuild": (docker.rebuild, "en_ejecucion", "instancia_reconstruir"),
         }
@@ -472,7 +494,8 @@ def run_power_job(factory, docker, user_id: int | None, instance_id: int, action
         instance.status = status
         instance.power_job = ""
         instance.last_error = ""
-        instance.container_created = True
+        if action != "stop":
+            instance.container_created = True
         instance.updated_at = utcnow()
         add_audit(db, user, audit_action, instance.name, "")
         db.commit()
@@ -515,69 +538,44 @@ def change_power(request: Request, db: Session, user: User, instance: Instance, 
             "Está reconstruyendo en segundo plano. Las apps y los datos se conservan.",
         ),
     }
-    function, status, audit_action, message = verbs[action]
+    if action not in verbs:
+        raise DockerOpError("Acción no permitida.")
+    job = getattr(instance, "power_job", "") or ""
+    if instance.status == "iniciando" and job and action != "stop":
+        return _power_reply(
+            request,
+            instance,
+            message="Ese teléfono ya trabaja en segundo plano. Puedes salir; no se vuelve a reconstruir.",
+            already=True,
+        )
     if action in ("start", "restart", "rebuild"):
-        if instance.status == "iniciando" and (instance.power_job or "") in {"start", "restart", "rebuild"}:
-            return _power_reply(
-                request,
-                instance,
-                message="Ese teléfono ya trabaja en segundo plano. Puedes salir; no se vuelve a reconstruir.",
-                already=True,
-            )
         blocked = host_power_error(docker, db, instance)
         if blocked:
             if _wants_json(request):
                 return JSONResponse({"ok": False, "message": blocked}, status_code=409)
             flash(request, blocked, "warn")
             return redirect(f"/instancias/{instance.id}")
-        instance.status = "iniciando"
-        instance.power_job = action
-        instance.last_error = ""
-        instance.updated_at = utcnow()
-        db.commit()
-        job_args = (request.app.state.PlayerSession, docker, user.id if user else None, instance.id, action)
-        if request.app.state.settings.env == "test":
-            run_power_job(*job_args)
-        else:
-            threading.Thread(
-                target=run_power_job,
-                args=job_args,
-                name=f"power-{instance.id}",
-                daemon=True,
-            ).start()
-        return _power_reply(
-            request,
-            instance,
-            message="El teléfono sigue en el servidor. Puedes salir de esta ventana.",
-        )
-    try:
-        function(instance)
-    except DockerOpError as exc:
-        message = str(exc)
-        if "no está disponible" in message:
-            if not instance.container_created:
-                instance.status = "detenida"
-            instance.last_error = ""
-        else:
-            instance.status = "error"
-            instance.last_error = message[:500]
-        instance.container_created = bool(instance.container_created or docker.owns_container(instance))
-        instance.updated_at = utcnow()
-        add_audit(db, user, "instancia_error", instance.name, str(exc))
-        db.commit()
-        if _wants_json(request):
-            return JSONResponse({"ok": False, "message": str(exc)}, status_code=400)
-        flash(request, str(exc), "error")
-        return redirect(f"/instancias/{instance.id}")
-    instance.status = status
-    instance.power_job = ""
+    instance.status = "iniciando"
+    instance.power_job = action
     instance.last_error = ""
-    if action != "stop":
-        instance.container_created = True
     instance.updated_at = utcnow()
-    add_audit(db, user, audit_action, instance.name, "")
     db.commit()
-    return _power_reply(request, instance, message=message)
+    job_args = (request.app.state.PlayerSession, docker, user.id if user else None, instance.id, action)
+    if request.app.state.settings.env == "test":
+        run_power_job(*job_args)
+        db.refresh(instance)
+    else:
+        threading.Thread(
+            target=run_power_job,
+            args=job_args,
+            name=f"power-{instance.id}",
+            daemon=True,
+        ).start()
+    return _power_reply(
+        request,
+        instance,
+        message="El teléfono sigue en el servidor. Puedes salir de esta ventana.",
+    )
 
 
 router = APIRouter()
@@ -1233,43 +1231,18 @@ def new_instance_form(request: Request, user: User = Depends(require_admin), db:
 
 
 @router.post("/instancias")
-def create_instance(
+async def create_instance(
     request: Request,
-    name: str = Form(""),
-    image: str = Form(""),
-    description: str = Form(""),
-    memory_mb: str = Form(""),
-    cpu: str = Form(""),
-    width: str = Form(""),
-    height: str = Form(""),
-    dpi: str = Form(""),
-    fps: str = Form(""),
-    use_memfd: str = Form(""),
-    folder_id: str = Form(""),
-    board_id: str = Form(""),
-    board_name: str = Form(""),
-    board_memory_mb: str = Form(""),
-    board_cpu: str = Form(""),
     user: User = Depends(require_admin),
     db: Session = Depends(get_devices_db),
     _: str = Depends(require_csrf),
 ):
-    form = submitted_form(
-        {
-            "name": name,
-            "image": image,
-            "description": description,
-            "memory_mb": memory_mb,
-            "cpu": cpu,
-            "width": width,
-            "height": height,
-            "dpi": dpi,
-            "fps": fps,
-            "use_memfd": use_memfd,
-        }
-    )
+    form = await posted_instance_form(request)
+    folder_id = form.get("folder_id") or ""
     form["folder_id"] = folder_id if folder_id.strip().isdigit() and db.get(Folder, int(folder_id)) else ""
-    board, chosen_id, board_error = apply_board_choice(db, user, board_id, board_name, board_memory_mb, board_cpu)
+    board, chosen_id, board_error = apply_board_choice(
+        db, user, form.get("board_id") or "", form.get("board_name") or "", form.get("board_memory_mb") or "", form.get("board_cpu") or ""
+    )
     form["board_id"] = chosen_id
     spec, errors = parse_instance_form(form)
     identity, id_errors = parse_identity_form(form)
@@ -1403,43 +1376,19 @@ def edit_instance_form(
 
 
 @router.post("/instancias/{instance_id}/editar")
-def edit_instance(
+async def edit_instance(
     instance_id: int,
     request: Request,
-    image: str = Form(""),
-    description: str = Form(""),
-    memory_mb: str = Form(""),
-    cpu: str = Form(""),
-    width: str = Form(""),
-    height: str = Form(""),
-    dpi: str = Form(""),
-    fps: str = Form(""),
-    use_memfd: str = Form(""),
-    restart: str = Form(""),
-    board_id: str = Form(""),
-    board_name: str = Form(""),
-    board_memory_mb: str = Form(""),
-    board_cpu: str = Form(""),
     user: User = Depends(require_admin),
     db: Session = Depends(get_devices_db),
     _: str = Depends(require_csrf),
 ):
     instance = get_instance(db, instance_id)
-    form = submitted_form(
-        {
-            "name": instance.name,
-            "image": image,
-            "description": description,
-            "memory_mb": memory_mb,
-            "cpu": cpu,
-            "width": width,
-            "height": height,
-            "dpi": dpi,
-            "fps": fps,
-            "use_memfd": use_memfd,
-        }
+    form = await posted_instance_form(request, name=instance.name)
+    restart = form.get("restart") or ""
+    board, chosen_id, board_error = apply_board_choice(
+        db, user, form.get("board_id") or "", form.get("board_name") or "", form.get("board_memory_mb") or "", form.get("board_cpu") or ""
     )
-    board, chosen_id, board_error = apply_board_choice(db, user, board_id, board_name, board_memory_mb, board_cpu)
     form["board_id"] = chosen_id
     spec, errors = parse_instance_form(form, fixed_name=instance.name)
     identity, id_errors = parse_identity_form(form)
@@ -1547,6 +1496,28 @@ def update_resources(
         instance.name,
         f"{spec.memory_mb} MB · {spec.cpu:g} CPU · {spec.width}x{spec.height}",
     )
+    db.commit()
+    db.refresh(instance)
+    return change_power(request, db, user, instance, "rebuild")
+
+
+@router.post("/instancias/{instance_id}/imagen")
+def switch_image(
+    instance_id: int,
+    request: Request,
+    image: str = Form(""),
+    user: User = Depends(require_admin),
+    db: Session = Depends(get_devices_db),
+    _: str = Depends(require_csrf),
+):
+    instance = get_instance(db, instance_id)
+    chosen = (image or "").strip()
+    if chosen not in ALLOWED_IMAGES:
+        flash(request, "Esa imagen no está permitida.", "error")
+        return redirect(f"/instancias/{instance.id}")
+    instance.image = chosen
+    instance.updated_at = utcnow()
+    add_audit(db, user, "instancia_editar", instance.name, chosen)
     db.commit()
     db.refresh(instance)
     return change_power(request, db, user, instance, "rebuild")

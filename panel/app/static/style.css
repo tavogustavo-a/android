@@ -128,15 +128,8 @@ body:not(.nav-open) .nav-label {
 .kicker { color: var(--blue); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; margin-bottom: 4px; }
 .kicker:empty { display: none; }
 
-.power-wait {
-  position: fixed;
-  inset: 0;
-  z-index: 80;
-  display: grid;
-  place-items: center;
-  background: rgba(6, 12, 22, .72);
-}
-.power-wait[hidden] { display: none; }
+.power-wait,
+.power-wait[hidden] { display: none !important; }
 .power-wait-card {
   display: grid;
   justify-items: center;

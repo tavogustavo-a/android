@@ -68,6 +68,35 @@ _COUNTRY_ZONE = {
     "IT": "Europe/Rome",
 }
 _SPANISH = {"CO", "MX", "AR", "CL", "PE", "EC", "VE", "ES", "UY", "PY", "BO", "CR", "PA", "DO", "GT", "HN", "SV", "NI"}
+# MCC, MNC y nombre comercial frecuente del país del proxy (no es SIM real).
+_COUNTRY_RADIO = {
+    "CO": ("732", "101", "Claro"),
+    "MX": ("334", "020", "Telcel"),
+    "AR": ("722", "310", "Claro"),
+    "CL": ("730", "01", "Entel"),
+    "PE": ("716", "06", "Movistar"),
+    "EC": ("740", "01", "Claro"),
+    "VE": ("734", "04", "Movistar"),
+    "BR": ("724", "10", "Vivo"),
+    "US": ("310", "260", "T-Mobile"),
+    "CA": ("302", "720", "Rogers"),
+    "ES": ("214", "07", "Movistar"),
+    "GB": ("234", "30", "EE"),
+    "PT": ("268", "01", "Vodafone"),
+    "FR": ("208", "01", "Orange"),
+    "DE": ("262", "01", "Telekom"),
+    "IT": ("222", "01", "TIM"),
+    "UY": ("748", "01", "Antel"),
+    "PY": ("744", "02", "Claro"),
+    "BO": ("736", "02", "Entel"),
+    "CR": ("712", "03", "Claro"),
+    "PA": ("714", "04", "Digicel"),
+    "DO": ("370", "02", "Claro"),
+    "GT": ("704", "01", "Claro"),
+    "HN": ("708", "001", "Claro"),
+    "SV": ("706", "01", "Claro"),
+    "NI": ("710", "21", "Claro"),
+}
 
 
 def place_for_country(code: str) -> tuple[str, str]:
@@ -90,6 +119,13 @@ def place_for_country(code: str) -> tuple[str, str]:
     else:
         locale = ""
     return zone, locale
+
+
+def radio_for_country(code: str) -> tuple[str, str, str]:
+    value = (code or "").strip().upper()
+    if value not in _COUNTRY_RADIO:
+        return "", "", ""
+    return _COUNTRY_RADIO[value]
 
 
 def normalize_protocol(value: str) -> str:

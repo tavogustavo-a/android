@@ -27,6 +27,7 @@ DB_STATUS_LABELS = {
 
 JOB_LABELS = {
     "start": "iniciando en segundo plano",
+    "stop": "apagando en segundo plano",
     "restart": "reiniciando en segundo plano",
     "rebuild": "reconstruyendo en segundo plano",
 }

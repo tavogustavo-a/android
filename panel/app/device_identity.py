@@ -44,6 +44,13 @@ SECURITY_PATCH_BY_RELEASE = {
     "13": "2023-08-05",
     "12": "2022-07-05",
 }
+FIRST_API_BY_RELEASE = {
+    "16": "36",
+    "15": "35",
+    "14": "34",
+    "13": "33",
+    "12": "31",
+}
 
 DEVICE_PRESETS: list[dict[str, str]] = [
     {"id": "", "label": "Sin perfil (valores por defecto de Redroid)"},
@@ -512,8 +519,14 @@ def identity_boot_args(instance) -> list[str]:
         args.append(f"ro.build.display.id={build_id}")
         args.append(f"ro.build.version.release={release}")
         args.append(f"ro.build.version.security_patch={SECURITY_PATCH_BY_RELEASE[release]}")
+        args.append(f"ro.product.first_api_level={FIRST_API_BY_RELEASE[release]}")
         args.append("ro.build.type=user")
         args.append("ro.build.tags=release-keys")
+        raw_name = (identity.model or identity.brand).replace(" ", "-")
+        device_name = sanitize_boot_prop(raw_name)
+        if device_name:
+            args.append(f"net.bt.name={device_name}")
+            args.append(f"persist.sys.device_name={device_name}")
     fingerprint = build_fingerprint(identity, getattr(instance, "image", ""))
     if fingerprint:
         args.append(f"ro.build.fingerprint={fingerprint}")

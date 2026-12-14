@@ -180,7 +180,7 @@
   }
   function powerKind(url) {
     if (!url) return "";
-    if (url.indexOf("/reconstruir") !== -1 || url.indexOf("/recursos") !== -1) return "rebuild";
+    if (url.indexOf("/reconstruir") !== -1 || url.indexOf("/recursos") !== -1 || url.indexOf("/imagen") !== -1) return "rebuild";
     if (url.indexOf("/reiniciar") !== -1) return "restart";
     if (url.indexOf("/detener") !== -1) return "stop";
     if (url.indexOf("/iniciar") !== -1) return "start";
@@ -194,6 +194,26 @@
   };
   function linesOf(id) {
     return document.querySelectorAll('.device-line[data-id="' + id + '"]');
+  }
+  function setDetailBusy(kind) {
+    var text = powerLabels[kind] || "Espera";
+    var banner = document.querySelector("[data-job-note]");
+    if (banner) {
+      banner.hidden = false;
+      banner.textContent = text + " en segundo plano. Puedes salir; el servidor sigue.";
+    }
+    var pill = document.querySelector("[data-status]");
+    if (pill) pill.textContent = text;
+    var root = document.querySelector("[data-live]");
+    if (root) {
+      root.classList.add("is-cold-boot");
+      var live = root.querySelector(".live-screen");
+      if (live) live.hidden = true;
+      var label = root.querySelector("[data-boot-label]");
+      if (label) label.textContent = text + "…";
+      var meta = document.querySelector(".device-meta time");
+      if (meta) meta.textContent = text.toLowerCase();
+    }
   }
   function setLineBusy(id, kind) {
     var text = powerLabels[kind] || "Espera";
@@ -252,12 +272,17 @@
         var job = data.job || "";
         var running = data.status === "running";
         if (job || data.db_status === "iniciando") {
-          var kind = job === "restart" ? "restart" : job === "rebuild" ? "rebuild" : "start";
+          var kind = job === "stop" ? "stop" : job === "restart" ? "restart" : job === "rebuild" ? "rebuild" : "start";
           setLineBusy(id, kind);
+          setDetailBusy(kind);
           window.setTimeout(function () { pollLine(id); }, 2000);
           return;
         }
         setLineIdle(id, running);
+        var liveRoot = document.querySelector('[data-live="' + id + '"]');
+        if (liveRoot && typeof liveRoot._setScreen === "function") liveRoot._setScreen(running);
+        var jobNote = document.querySelector("[data-job-note]");
+        if (jobNote) jobNote.hidden = true;
       })
       .catch(function () {
         window.setTimeout(function () { pollLine(id); }, 4000);
@@ -268,6 +293,7 @@
     var id = parts[2];
     var kind = powerKind(url);
     if (id) setLineBusy(id, kind);
+    setDetailBusy(kind);
     if (gearMenu) gearMenu.classList.add("is-hidden");
     var body = new FormData();
     body.append("csrf", csrfToken());
@@ -283,10 +309,6 @@
           if (id) setLineIdle(id, kind !== "start");
           return;
         }
-        if (kind === "stop") {
-          if (id) setLineIdle(id, false);
-          return;
-        }
         if (id) pollLine(id);
       })
       .catch(function () {
@@ -294,24 +316,17 @@
       });
   }
   function showPowerWait(kind) {
-    var layer = document.getElementById("powerWait");
-    if (!layer) return;
-    var label = layer.querySelector("[data-power-label]");
-    if (label) {
-      label.textContent = (powerLabels[kind] || "Iniciando") + "…";
-    }
-    layer.hidden = false;
+    setDetailBusy(kind);
+    var match = location.pathname.match(/\/instancias\/(\d+)/);
+    if (match) setLineBusy(match[1], kind);
   }
-  function hidePowerWait() {
-    var layer = document.getElementById("powerWait");
-    if (layer) layer.hidden = true;
-  }
-  document.querySelectorAll(".device-line.is-boot").forEach(function (line) {
+  function hidePowerWait() {}
+  document.querySelectorAll(".device-line.is-boot, .device-line.is-stopping, .device-line.is-busy").forEach(function (line) {
     var id = line.getAttribute("data-id");
     if (id) pollLine(id);
   });
   function postAction(url) {
-    if (powerKind(url) && document.querySelector(".device-line")) {
+    if (powerKind(url)) {
       powerFetch(url);
       return;
     }
@@ -512,7 +527,6 @@
     event.preventDefault();
     if (form.getAttribute("data-busy") === "si") return;
     form.setAttribute("data-busy", "si");
-    form.querySelectorAll("button").forEach(function (button) { button.disabled = true; });
     showPowerWait(kind);
     var body = new FormData(form);
     fetch(form.action, {
@@ -523,27 +537,28 @@
     })
       .then(function (response) { return response.json().catch(function () { return {}; }); })
       .then(function (data) {
-        hidePowerWait();
+        form.removeAttribute("data-busy");
         if (!data || data.ok === false) {
-          form.removeAttribute("data-busy");
-          form.querySelectorAll("button").forEach(function (button) { button.disabled = false; });
+          var fail = document.querySelector("[data-job-note]");
+          if (fail) {
+            fail.hidden = false;
+            fail.textContent = (data && data.message) || "No se pudo completar.";
+          }
+          return;
         }
         var note = (data && data.message) || "El teléfono sigue en el servidor.";
         var pill = document.querySelector("[data-status]");
         if (pill) pill.textContent = (data && data.status_label) || "en segundo plano";
-        document.querySelectorAll("[data-live]").forEach(function (root) {
-          if (typeof root._setScreen === "function") root._setScreen(kind !== "stop");
-        });
         var banner = document.querySelector("[data-job-note]");
         if (banner) {
           banner.hidden = false;
           banner.textContent = note;
         }
+        var match = location.pathname.match(/\/instancias\/(\d+)/);
+        if (match) pollLine(match[1]);
       })
       .catch(function () {
-        hidePowerWait();
         form.removeAttribute("data-busy");
-        form.querySelectorAll("button").forEach(function (button) { button.disabled = false; });
       });
   }, true);
 

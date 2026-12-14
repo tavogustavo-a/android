@@ -44,21 +44,23 @@
   </div>
 </article>
 {% else %}
+{% set line_job = instance.power_job or "" %}
+{% set line_busy = line_job or instance.is_booting %}
 <article
-  class="device-line {% if instance.is_running %}is-on{% elif instance.is_booting %}is-boot{% else %}is-off{% endif %}"
+  class="device-line {% if line_job == 'stop' %}is-stopping{% elif instance.is_running %}is-on{% elif instance.is_booting %}is-boot{% else %}is-off{% endif %}"
   data-name="{{ instance.name }}"
   data-id="{{ instance.id }}"
 >
   <a class="device-line-main" href="/instancias/{{ instance.id }}" aria-label="Abrir {{ instance.name }}">
     <span class="device-line-icon">
-      <svg class="device-line-phone" viewBox="0 0 24 24" focusable="false" aria-hidden="true"{% if instance.is_booting %} hidden{% endif %}>
+      <svg class="device-line-phone" viewBox="0 0 24 24" focusable="false" aria-hidden="true"{% if line_busy %} hidden{% endif %}>
         <rect x="7" y="2.5" width="10" height="19" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.8"/>
         <circle cx="12" cy="18.4" r="1" fill="currentColor"/>
       </svg>
-      <span class="power-spin device-line-spin" {% if not instance.is_booting %}hidden{% endif %} aria-hidden="true"></span>
+      <span class="power-spin device-line-spin" {% if not line_busy %}hidden{% endif %} aria-hidden="true"></span>
     </span>
     <span class="device-line-copy">
-      <span class="device-line-state" data-line-state {% if not instance.is_booting %}hidden{% endif %}>{% if instance.is_booting %}Iniciando{% endif %}</span>
+      <span class="device-line-state" data-line-state {% if not line_busy %}hidden{% endif %}>{% if line_job == 'stop' %}Apagando{% elif line_job == 'restart' %}Reiniciando{% elif line_job == 'rebuild' %}Reconstruyendo{% elif line_busy %}Iniciando{% endif %}</span>
       <strong>{{ instance.name }}</strong>
     </span>
   </a>

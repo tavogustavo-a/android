@@ -5,6 +5,16 @@
 {% if user.role == "admin" %}{% include "_move_folder.html" %}{% include "_proxy_assign.html" %}{% endif %}
 {% if instance.last_error %}<p class="banner banner-error">{{ instance.last_error }}</p>{% endif %}
 <p class="banner banner-ok" data-job-note {% if instance.status != "iniciando" %}hidden{% endif %}>El teléfono trabaja en el servidor. Puedes salir de esta ventana; no se vuelve a crear al volver.</p>
+{% if "16.0.0" in instance.image %}
+<div class="banner banner-warn">
+  <p>Android 16 no pinta pantalla en este VPS (sin GPU). Pasa a Android 15 y reconstruye; se conservan los datos.</p>
+  <form method="post" action="/instancias/{{ instance.id }}/imagen" class="actions power-form">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="image" value="redroid/redroid:15.0.0_64only-latest">
+    <button class="btn" type="submit">Pasar a Android 15</button>
+  </form>
+</div>
+{% endif %}
 {% if live.message and (not flash or flash.message != live.message) %}<p class="banner banner-warn">{{ live.message }}</p>{% endif %}
 <p class="banner banner-warn" data-boot-banner {% if not live.boot_hint %}hidden{% endif %}>{{ live.boot_hint }}</p>
 <div class="detail-layout" data-context>

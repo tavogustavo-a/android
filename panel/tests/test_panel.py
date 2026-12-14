@@ -166,6 +166,7 @@ def test_identity_boot_args_include_product_props():
     assert "ro.boot.btmacaddr=02:11:22:33:44:56" in lowered
     assert any(part.startswith("ro.build.fingerprint=samsung/dm1qxx/dm1q:14/") for part in args)
     assert "ro.build.version.security_patch=2023-10-05" in args
+    assert "ro.product.first_api_level=34" in args
     command = container_command(inst)
     assert any(part.startswith("ro.product.") for part in command)
 
@@ -205,11 +206,13 @@ def test_empty_identity_picks_a_real_phone():
 
 
 def test_place_for_country_matches_proxy_country():
-    from app.proxy_util import place_for_country
+    from app.proxy_util import place_for_country, radio_for_country
 
     assert place_for_country("co") == ("America/Bogota", "es-CO")
     assert place_for_country("br") == ("America/Sao_Paulo", "pt-BR")
     assert place_for_country("") == ("", "")
+    assert radio_for_country("co") == ("732", "101", "Claro")
+    assert radio_for_country("") == ("", "", "")
 
 
 def test_guest_proxy_sidecar_stays_on_the_private_network():
@@ -507,11 +510,11 @@ def test_screencap_waits_for_boot_and_does_not_stack(monkeypatch):
     assert service.screencap(inst) is None
     assert time.time() - started < 0.4
     for _ in range(40):
-        if any("screencap" in cmd for cmd in calls):
+        if any(any("screencap" in str(part) for part in cmd) for cmd in calls):
             break
         threading.Event().wait(0.05)
     assert service.screencap(inst) is None
-    assert sum(1 for cmd in calls if "screencap" in cmd) == 1
+    assert sum(1 for cmd in calls if any("screencap" in str(part) for part in cmd)) == 1
     release.set()
     for _ in range(40):
         if inst.container_name not in service._inflight:
@@ -580,6 +583,7 @@ def test_device_list_renders_as_a_status_line():
             name="pixel-2",
             is_running=True,
             is_booting=False,
+            power_job="",
             proxy_id=1,
             proxy_label="casa",
         ),
@@ -591,6 +595,7 @@ def test_device_list_renders_as_a_status_line():
             name="apagado",
             is_running=False,
             is_booting=False,
+            power_job="",
             proxy_id=None,
             proxy_label="",
         ),
@@ -917,9 +922,108 @@ def test_board_capacity(client):
     assert "Límite del equipo" in listed.text
 
 
+def test_posted_identity_checkbox_fills_a_real_phone():
+    from app.device_identity import parse_identity_form
+    from app.validators import submitted_form
+
+    form = submitted_form(
+        instance_payload("token", name="real-uno", identity_fill_unique="si")
+    )
+    identity, errors = parse_identity_form(form)
+    assert not errors
+    assert identity.brand
+    assert identity.model
+    assert len(identity.imei) == 15
+    assert len(identity.android_id) == 16
+
+
 def test_api_requires_login(client):
     response = client.get("/api/metricas")
     assert response.status_code == 401
+
+
+def test_create_saves_real_phone_identity(client):
+    token = login(client, "admin", "clave-de-prueba")
+    created = client.post(
+        "/instancias",
+        data=instance_payload(token, name="real-uno", identity_fill_unique="si"),
+        follow_redirects=False,
+    )
+    assert created.status_code == 303
+    db = app.state.SessionLocal()
+    try:
+        instance = db.get(Instance, 1)
+        assert instance.identity_brand
+        assert instance.identity_model
+        assert len(instance.identity_imei) == 15
+        assert len(instance.identity_android_id) == 16
+        assert instance.identity_wifi_mac.count(":") == 5
+    finally:
+        db.close()
+
+
+def test_power_actions_reply_json_without_blocking(client):
+    token = login(client, "admin", "clave-de-prueba")
+    client.post("/instancias", data=instance_payload(token, name="fondo"), follow_redirects=False)
+    csrf = csrf_of(client.get("/instancias/1").text)
+    started = client.post(
+        "/instancias/1/iniciar",
+        data={"csrf": csrf},
+        headers={"Accept": "application/json"},
+    )
+    assert started.status_code == 200
+    payload = started.json()
+    assert payload["ok"] is True
+    assert "servidor" in payload["message"].lower()
+    csrf = csrf_of(client.get("/instancias/1").text)
+    stopped = client.post(
+        "/instancias/1/detener",
+        data={"csrf": csrf},
+        headers={"Accept": "application/json"},
+    )
+    assert stopped.status_code == 200
+    body = stopped.json()
+    assert body["ok"] is True
+    assert "servidor" in body["message"].lower()
+    db = app.state.SessionLocal()
+    try:
+        instance = db.get(Instance, 1)
+        assert instance.status == "detenida"
+        assert instance.power_job == ""
+    finally:
+        db.close()
+
+
+def test_switch_image_rebuilds_to_android_15(client):
+    token = login(client, "admin", "clave-de-prueba")
+    client.post("/instancias", data=instance_payload(token, name="viejo"), follow_redirects=False)
+    csrf = csrf_of(client.get("/instancias/1").text)
+    switched = client.post(
+        "/instancias/1/imagen",
+        data={"csrf": csrf, "image": "redroid/redroid:15.0.0_64only-latest"},
+        headers={"Accept": "application/json"},
+    )
+    assert switched.status_code == 200
+    assert switched.json()["ok"] is True
+    db = app.state.SessionLocal()
+    try:
+        instance = db.get(Instance, 1)
+        assert instance.image == "redroid/redroid:15.0.0_64only-latest"
+    finally:
+        db.close()
+
+
+def test_proxy_place_enters_boot_command():
+    inst = sample_instance(place_country="CO", place_zone="America/Bogota", place_locale="es-CO")
+    from app.docker_manager import container_command
+
+    command = container_command(inst)
+    assert "persist.sys.timezone=America/Bogota" in command
+    assert "persist.sys.locale=es-CO" in command
+    assert "persist.sys.language=es" in command
+    assert "persist.sys.country=CO" in command
+    assert "gsm.sim.operator.numeric=732101" in command
+    assert "gsm.sim.operator.iso-country=co" in command
 
 
 class FakeLookup:

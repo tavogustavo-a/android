@@ -15,8 +15,7 @@ from urllib.parse import quote
 from docker.errors import APIError, DockerException, NotFound
 
 from app.device_identity import identity_boot_args
-from app.proxy_util import place_for_country
-from app.proxy_util import normalize_protocol
+from app.proxy_util import normalize_protocol, place_for_country, radio_for_country
 from app.validators import ALLOWED_IMAGES, parse_instance_form, submitted_form
 
 logger = logging.getLogger("panel.docker")
@@ -40,12 +39,22 @@ BINDER_PATHS = (
 # Una captura colgada no puede ocupar el worker del panel ni encadenar otra.
 SCREEN_JOIN_SEC = 8
 # Sube con cada cambio de arranque (PIDs, cgroup, Binder) para recrear el contenedor.
-ENGINE_REV = "boot4"
+ENGINE_REV = "boot5"
 
 
 def guest_argv(args: list[str], seconds: int) -> list[str]:
     """Corta el comando dentro de Android si surfaceflinger no contesta."""
-    return ["/system/bin/toybox", "timeout", "-s", "9", str(int(seconds)), *args]
+    return ["/system/bin/toybox", "timeout", "-s", "9", str(int(seconds)), *guest_bin(args)]
+
+
+def guest_bin(args: list[str]) -> list[str]:
+    """Android no tiene /bin en el PATH que usa Docker exec."""
+    if not args:
+        return []
+    head = args[0]
+    if head.startswith("/"):
+        return list(args)
+    return [f"/system/bin/{head}", *args[1:]]
 
 
 def exec_output(result) -> tuple[int | None, bytes]:
@@ -222,12 +231,41 @@ def container_command(instance) -> list[str]:
         f"androidboot.redroid_fps={int(instance.fps)}",
         "androidboot.redroid_gpu_mode=guest",
         "androidboot.redroid_net_ndns=8.8.8.8,1.1.1.1",
+        "androidboot.redroid_net_dns1=8.8.8.8",
+        "androidboot.redroid_net_dns2=1.1.1.1",
         "ro.hardware.egl=swiftshader",
         "ro.opengles.version=196609",
         "persist.sys.force_sw_gles=1",
         "debug.sf.nobootanimation=1",
         "qemu.hw.mainkeys=0",
     ]
+    zone = str(getattr(instance, "place_zone", "") or "")
+    locale = str(getattr(instance, "place_locale", "") or "")
+    country = str(getattr(instance, "place_country", "") or "").strip().upper()
+    if zone:
+        command.append(f"persist.sys.timezone={zone}")
+    if locale:
+        command.append(f"persist.sys.locale={locale}")
+        command.append(f"ro.product.locale={locale}")
+        lang, _, region = locale.partition("-")
+        if lang:
+            command.append(f"persist.sys.language={lang}")
+        if region:
+            command.append(f"persist.sys.country={region}")
+            command.append(f"ro.product.locale.language={lang}")
+            command.append(f"ro.product.locale.region={region}")
+    mcc, mnc, operator = radio_for_country(country)
+    if mcc and mnc:
+        numeric = f"{mcc}{mnc}"
+        iso = country.lower()
+        command.append(f"gsm.sim.operator.numeric={numeric}")
+        command.append(f"gsm.operator.numeric={numeric}")
+        command.append(f"gsm.sim.operator.iso-country={iso}")
+        command.append(f"gsm.operator.iso-country={iso}")
+        if operator:
+            command.append(f"gsm.sim.operator.alpha={operator}")
+            command.append(f"gsm.operator.alpha={operator}")
+        command.append("persist.radio.multisim.config=ss")
     if instance.use_memfd:
         command.append("androidboot.use_memfd=1")
     command.extend(identity_boot_args(instance))
@@ -709,7 +747,7 @@ class DockerService:
             probe = container.exec_run(
                 guest_argv(
                     [
-                        "sh",
+                        "/system/bin/sh",
                         "-c",
                         "getprop sys.boot_completed; getprop init.svc.zygote; getprop init.svc.surfaceflinger",
                     ],
@@ -719,7 +757,7 @@ class DockerService:
             )
             code, output = exec_output(probe)
             if code == 127:
-                probe = container.exec_run(guest_argv(["getprop", "sys.boot_completed"], 3), demux=False)
+                probe = container.exec_run(guest_argv(["/system/bin/getprop", "sys.boot_completed"], 3), demux=False)
                 code, output = exec_output(probe)
             lines = [line.strip() for line in output.decode("utf-8", "replace").splitlines() if line.strip()]
             boot_line = lines[0] if lines else ""
@@ -727,10 +765,11 @@ class DockerService:
             surface = lines[2] if len(lines) > 2 else ""
             booted = boot_line == "1"
             if not booted:
-                if not zygote or zygote in {"stopped", ""}:
-                    hint = "Zygote no arranca. Suele ser Binder o el tope de procesos."
-                elif surface in {"stopped", ""}:
-                    hint = "Zygote vive, la pantalla aun no. Binder o GPU por software."
+                looping = {"stopped", "", "restarting"}
+                if not zygote or zygote in looping:
+                    hint = "Zygote no arranca. Suele ser Binder, pocos PIDs o Android 16 sin GPU."
+                elif surface in looping:
+                    hint = "La pantalla no pinta. En un VPS sin GPU usa Android 15; Android 16 suele quedar negro."
                 else:
                     hint = "Android sigue en el inicio."
                 with self._frame_lock:
@@ -738,10 +777,10 @@ class DockerService:
                 self._remember_state(name, "booting")
                 if uptime < 25:
                     return
-            result = container.exec_run(guest_argv(["screencap", "-p"], SCREEN_JOIN_SEC), demux=False)
+            result = container.exec_run(guest_argv(["/system/bin/screencap", "-p"], SCREEN_JOIN_SEC), demux=False)
             code, output = exec_output(result)
             if code == 127:
-                result = container.exec_run(["screencap", "-p"], demux=False)
+                result = container.exec_run(["/system/bin/screencap", "-p"], demux=False)
                 code, output = exec_output(result)
             start = output.find(b"\x89PNG")
             if code not in (0, None) or start < 0:
@@ -800,7 +839,7 @@ class DockerService:
             raise DockerOpError("El entorno no está en ejecución.") from exc
         if not is_ours(container) or container.status != "running":
             raise DockerOpError("El entorno no está en ejecución.")
-        container.exec_run(["input", "tap", str(int(x)), str(int(y))])
+        container.exec_run(guest_bin(["input", "tap", str(int(x)), str(int(y))]))
 
     def swipe(self, instance, x1: int, y1: int, x2: int, y2: int) -> None:
         assert_identity(instance)
@@ -814,7 +853,7 @@ class DockerService:
             raise DockerOpError("El entorno no está en ejecución.") from exc
         if not is_ours(container) or container.status != "running":
             raise DockerOpError("El entorno no está en ejecución.")
-        container.exec_run(["input", "swipe", *(str(point) for point in points), "180"])
+        container.exec_run(guest_bin(["input", "swipe", *(str(point) for point in points), "180"]))
 
     def keyevent(self, instance, code: int) -> None:
         assert_identity(instance)
@@ -828,7 +867,7 @@ class DockerService:
             raise DockerOpError("El entorno no está en ejecución.") from exc
         if not is_ours(container) or container.status != "running":
             raise DockerOpError("El entorno no está en ejecución.")
-        container.exec_run(["input", "keyevent", str(int(code))])
+        container.exec_run(guest_bin(["input", "keyevent", str(int(code))]))
 
     def jpeg_frame(self, instance, *, max_width: int = 720) -> bytes | None:
         frame = self.screencap(instance)
@@ -1184,13 +1223,13 @@ class DockerService:
                     optional = []
                 ready = True
                 for cmd in commands:
-                    result = guest.exec_run(cmd)
+                    result = guest.exec_run(guest_bin(cmd))
                     if cmd[1] != "delete" and result.exit_code != 0:
                         ready = False
                         break
                 if ready:
                     for cmd in optional:
-                        guest.exec_run(cmd)
+                        guest.exec_run(guest_bin(cmd))
                 if ready:
                     return
                 time.sleep(2)
@@ -1218,8 +1257,6 @@ class DockerService:
         brand = (getattr(instance, "identity_brand", "") or "").strip()
         model = (getattr(instance, "identity_model", "") or "").strip()
         device_name = " ".join(part for part in (brand, model) if part)[:32]
-        if not valid_id and not device_name:
-            return
         container_name = instance.container_name
 
         def worker() -> None:
@@ -1233,19 +1270,31 @@ class DockerService:
                 if container.status != "running":
                     time.sleep(2)
                     continue
-                pending = []
+                pending = [
+                    ["settings", "put", "global", "device_provisioned", "1"],
+                    ["settings", "put", "secure", "user_setup_complete", "1"],
+                    ["settings", "put", "global", "user_setup_complete", "1"],
+                    ["settings", "put", "global", "package_verifier_enable", "0"],
+                    ["settings", "put", "global", "stay_on_while_plugged_in", "7"],
+                    ["settings", "put", "global", "airplane_mode_on", "0"],
+                ]
                 if valid_id:
                     pending.append(["settings", "put", "secure", "android_id", android_id])
                 if device_name:
                     pending.append(["settings", "put", "global", "device_name", device_name])
-                ready = True
-                for cmd in pending:
-                    result = container.exec_run(cmd)
-                    if result.exit_code != 0:
-                        ready = False
-                        break
-                if ready:
-                    return
+                    pending.append(["settings", "put", "secure", "bluetooth_name", device_name])
+                try:
+                    ready = True
+                    for cmd in pending:
+                        result = container.exec_run(guest_bin(cmd))
+                        if getattr(result, "exit_code", 1) != 0:
+                            ready = False
+                            break
+                    if ready:
+                        container.exec_run(guest_bin(["svc", "wifi", "enable"]))
+                        return
+                except Exception:
+                    pass
                 time.sleep(2)
 
         threading.Thread(target=worker, name=f"identity-{container_name}", daemon=True).start()
