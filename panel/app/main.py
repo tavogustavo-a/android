@@ -324,8 +324,10 @@ def load_instances(db: Session, snap: dict, user: User) -> tuple[list[Instance],
     if allowed is not None:
         instances = [item for item in instances if item.id in allowed]
     names = {row.id: row.username for row in db.scalars(select(User)).all()}
+    proxy_names = {row.id: row.label for row in db.scalars(select(Proxy)).all()}
     for instance in instances:
         instance.creator_name = names.get(instance.created_by_id, "—")
+        instance.proxy_label = proxy_names.get(instance.proxy_id, "") if instance.proxy_id else ""
     running = apply_runtime(instances, snap)
     return instances, running
 

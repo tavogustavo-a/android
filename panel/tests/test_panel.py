@@ -521,6 +521,48 @@ def test_screencap_waits_for_boot_and_does_not_stack(monkeypatch):
     assert frame is not None and frame.startswith(b"\x89PNG")
 
 
+def test_device_list_renders_as_a_status_line():
+    from types import SimpleNamespace
+
+    from jinja2 import Environment, FileSystemLoader, select_autoescape
+
+    env = Environment(
+        loader=FileSystemLoader(str(ROOT / "panel" / "app" / "templates")),
+        autoescape=select_autoescape(["html"]),
+    )
+    template = env.from_string("{% set large = false %}{% include '_device.html' %}")
+    on = template.render(
+        instance=SimpleNamespace(
+            id=1,
+            name="pixel-2",
+            is_running=True,
+            is_booting=False,
+            proxy_id=1,
+            proxy_label="casa",
+        ),
+        user=SimpleNamespace(role="admin"),
+    )
+    off = template.render(
+        instance=SimpleNamespace(
+            id=2,
+            name="apagado",
+            is_running=False,
+            is_booting=False,
+            proxy_id=None,
+            proxy_label="",
+        ),
+        user=SimpleNamespace(role="admin"),
+    )
+    assert "device-line is-on" in on
+    assert "Encendido" in on
+    assert "casa" in on
+    assert "data-open-proxy" in on
+    assert "data-gear" in on
+    assert "device-line is-off" in off
+    assert "Apagado" in off
+    assert 'class="phone"' not in off
+
+
 def test_scripts_keep_adb_off_the_public_internet():
     diagnostic = (ROOT / "scripts" / "diagnostico.sh").read_text(encoding="utf-8").lower()
     for forbidden in ("apt-get", "modprobe", "docker run", "mkfs", "chmod"):
@@ -790,6 +832,11 @@ def test_proxy_formats_save_and_country(client, monkeypatch):
         follow_redirects=False,
     )
     assert assigned.status_code == 303
+    listed = client.get("/instancias")
+    assert "device-line" in listed.text
+    assert "Apagado" in listed.text
+    assert "casa" in listed.text
+    assert "/instancias/1/editar" in listed.text or "data-gear-action=\"edit\"" in listed.text
     db = app.state.SessionLocal()
     try:
         from app.models import Instance

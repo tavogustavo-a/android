@@ -13,7 +13,7 @@
   </div>
   <div class="shot-view">
     {% if instances %}
-    <div class="device-grid">
+    <div class="device-lines">
       {% for instance in instances %}
       {% set large = false %}
       {% include "_device.html" %}
@@ -28,7 +28,7 @@
   </div>
   <div class="todo-view">
     {% if every %}
-    <div class="device-grid">
+    <div class="device-lines">
       {% for instance in every %}
       {% set large = false %}
       {% include "_device.html" %}

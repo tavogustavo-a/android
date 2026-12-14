@@ -264,6 +264,26 @@
     });
   });
 
+  function openProxyAssign(id, chosen) {
+    var proxyModal = document.getElementById("proxyAssignModal");
+    var proxyForm = document.getElementById("proxyAssignForm");
+    if (proxyForm) {
+      proxyForm.action = "/instancias/" + id + "/proxy";
+      var next = proxyForm.querySelector("[name='next_url']");
+      if (next) next.value = location.pathname + location.search;
+      proxyForm.querySelectorAll("[name='proxy_id']").forEach(function (radio) {
+        radio.checked = radio.value === chosen;
+      });
+    }
+    if (proxyModal) proxyModal.classList.remove("is-hidden");
+  }
+  document.querySelectorAll("[data-open-proxy]").forEach(function (button) {
+    button.addEventListener("click", function (event) {
+      event.preventDefault();
+      event.stopPropagation();
+      openProxyAssign(button.getAttribute("data-id"), button.getAttribute("data-proxy") || "");
+    });
+  });
   document.querySelectorAll("[data-gear]").forEach(function (button) {
     button.addEventListener("click", function (event) {
       event.preventDefault();
@@ -274,13 +294,16 @@
       var admin = button.getAttribute("data-admin") === "si";
       var power = gearMenu.querySelector("[data-gear-action='power']");
       var restart = gearMenu.querySelector("[data-gear-action='restart']");
-      var open = gearMenu.querySelector("[data-gear-action='open']");
+      var edit = gearMenu.querySelector("[data-gear-action='edit']");
       var remove = gearMenu.querySelector("[data-gear-action='delete']");
       var move = gearMenu.querySelector("[data-gear-action='move']");
       power.textContent = running ? "Detener" : "Iniciar";
       power.setAttribute("data-url", "/instancias/" + id + (running ? "/detener" : "/iniciar"));
       restart.setAttribute("data-url", "/instancias/" + id + "/reiniciar");
-      open.setAttribute("href", "/instancias/" + id);
+      if (edit) {
+        edit.hidden = !admin;
+        edit.setAttribute("href", "/instancias/" + id + "/editar");
+      }
       if (move) {
         move.hidden = !admin || !document.getElementById("moveFolderModal");
         move.setAttribute("data-url", "/instancias/" + id + "/carpeta");
@@ -289,6 +312,7 @@
       if (proxyItem) {
         proxyItem.hidden = !admin || !document.getElementById("proxyAssignModal");
         proxyItem.setAttribute("data-url", "/instancias/" + id + "/proxy");
+        proxyItem.setAttribute("data-id", id);
         proxyItem.setAttribute("data-chosen", button.getAttribute("data-proxy") || "");
       }
       if (remove) remove.hidden = !admin;
@@ -308,18 +332,7 @@
       item.addEventListener("click", function (event) {
         if (item.getAttribute("data-gear-action") === "proxy") {
           event.preventDefault();
-          var proxyModal = document.getElementById("proxyAssignModal");
-          var proxyForm = document.getElementById("proxyAssignForm");
-          if (proxyForm) {
-            proxyForm.action = item.getAttribute("data-url");
-            var next = proxyForm.querySelector("[name='next_url']");
-            if (next) next.value = location.pathname + location.search;
-            var chosen = item.getAttribute("data-chosen") || "";
-            proxyForm.querySelectorAll("[name='proxy_id']").forEach(function (radio) {
-              radio.checked = radio.value === chosen;
-            });
-          }
-          if (proxyModal) proxyModal.classList.remove("is-hidden");
+          openProxyAssign(item.getAttribute("data-id"), item.getAttribute("data-chosen") || "");
           gearMenu.classList.add("is-hidden");
           return;
         }
@@ -346,6 +359,7 @@
         postAction(item.getAttribute("data-url"));
       });
     });
+    gearMenu.addEventListener("click", function (event) { event.stopPropagation(); });
     document.addEventListener("click", function () { gearMenu.classList.add("is-hidden"); });
   }
 
