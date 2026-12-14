@@ -21,15 +21,15 @@ STATUS_LABELS = {
 DB_STATUS_LABELS = {
     "detenida": "detenida",
     "en_ejecucion": "en ejecución",
-    "iniciando": "en segundo plano",
+    "iniciando": "iniciando",
     "error": "error",
 }
 
 JOB_LABELS = {
-    "start": "iniciando en segundo plano",
-    "stop": "apagando en segundo plano",
-    "restart": "reiniciando en segundo plano",
-    "rebuild": "reconstruyendo en segundo plano",
+    "start": "iniciando",
+    "stop": "apagando",
+    "restart": "reiniciando",
+    "rebuild": "reconstruyendo",
 }
 
 ACTION_LABELS = {
@@ -151,7 +151,7 @@ def apply_runtime(instances, snap: dict) -> int:
             job = getattr(inst, "power_job", "") or ""
             if inst.status == "iniciando" or job:
                 inst.runtime_status = "starting"
-                inst.runtime_label = JOB_LABELS.get(job, "en segundo plano")
+                inst.runtime_label = JOB_LABELS.get(job, "iniciando")
                 inst.is_booting = True
                 if inst.is_running:
                     inst.runtime_status = "running"

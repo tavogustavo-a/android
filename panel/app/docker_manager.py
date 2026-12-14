@@ -39,7 +39,7 @@ BINDER_PATHS = (
 # Una captura colgada no puede ocupar el worker del panel ni encadenar otra.
 SCREEN_JOIN_SEC = 8
 # Sube con cada cambio de arranque (PIDs, cgroup, Binder) para recrear el contenedor.
-ENGINE_REV = "boot5"
+ENGINE_REV = "boot6"
 
 
 def guest_argv(args: list[str], seconds: int) -> list[str]:
@@ -170,28 +170,15 @@ def host_dev_exists(host_path: str) -> bool:
 
 
 def binder_volume_mounts() -> dict[str, dict]:
-    # Privileged ya ve /dev del host. No montar la carpeta binderfs: tapa
-    # /dev/binder y Android se queda en el arranque. Si solo hay nodos
-    # binderfs, se enlazan con los nombres que abre Redroid.
-    if host_dev_exists("/dev/binder"):
-        pairs = (
-            ("/dev/binder", "/dev/binder"),
-            ("/dev/hwbinder", "/dev/hwbinder"),
-            ("/dev/vndbinder", "/dev/vndbinder"),
-        )
-    elif host_dev_exists("/dev/binderfs/binder"):
-        pairs = (
-            ("/dev/binderfs/binder", "/dev/binder"),
-            ("/dev/binderfs/hwbinder", "/dev/hwbinder"),
-            ("/dev/binderfs/vndbinder", "/dev/vndbinder"),
-        )
-    else:
-        return {}
-    mounts: dict[str, dict] = {}
-    for src, dest in pairs:
-        if host_dev_exists(src):
-            mounts[src] = {"bind": dest, "mode": "rw"}
-    return mounts
+    # Con binderfs, Redroid monta sus propios nodos. Si enlazamos los del host
+    # en /dev/binder, zygote muere al arrancar (13 MB de RAM y pantalla negra).
+    return {}
+
+
+def prefer_bootable_image(instance) -> None:
+    image = str(getattr(instance, "image", "") or "")
+    if "16.0.0" in image:
+        instance.image = "redroid/redroid:15.0.0_64only-latest"
 
 
 def config_hash(instance) -> str:
@@ -230,14 +217,9 @@ def container_command(instance) -> list[str]:
         f"androidboot.redroid_dpi={int(instance.dpi)}",
         f"androidboot.redroid_fps={int(instance.fps)}",
         "androidboot.redroid_gpu_mode=guest",
+        "androidboot.use_memfd=1",
         "androidboot.redroid_net_ndns=8.8.8.8,1.1.1.1",
-        "androidboot.redroid_net_dns1=8.8.8.8",
-        "androidboot.redroid_net_dns2=1.1.1.1",
-        "ro.hardware.egl=swiftshader",
-        "ro.opengles.version=196609",
-        "persist.sys.force_sw_gles=1",
         "debug.sf.nobootanimation=1",
-        "qemu.hw.mainkeys=0",
     ]
     zone = str(getattr(instance, "place_zone", "") or "")
     locale = str(getattr(instance, "place_locale", "") or "")
@@ -266,8 +248,8 @@ def container_command(instance) -> list[str]:
             command.append(f"gsm.sim.operator.alpha={operator}")
             command.append(f"gsm.operator.alpha={operator}")
         command.append("persist.radio.multisim.config=ss")
-    if instance.use_memfd:
-        command.append("androidboot.use_memfd=1")
+    if not instance.use_memfd:
+        command = [part for part in command if not part.startswith("androidboot.use_memfd=")]
     command.extend(identity_boot_args(instance))
     return command
 
@@ -284,12 +266,7 @@ def build_run_kwargs(instance) -> dict:
         "detach": True,
         "privileged": True,
         "cgroupns": "host",
-        "ipc_mode": "host",
-        "security_opt": ["seccomp=unconfined"],
-        "environment": {
-            "ANDROID_EGL": "swiftshader",
-            "GALLIUM_DRIVER": "llvmpipe",
-        },
+        "security_opt": ["seccomp=unconfined", "apparmor=unconfined"],
         "shm_size": "256m",
         "mem_limit": f"{int(instance.memory_mb)}m",
         "memswap_limit": f"{int(instance.memory_mb)}m",
@@ -490,7 +467,7 @@ class DockerService:
             for volume in report.get("Volumes") or []:
                 name = volume.get("Name")
                 size = (volume.get("UsageData") or {}).get("Size")
-                if name and isinstance(size, int) and size >= 0:
+                if name and isinstance(size, int) and size > 0:
                     sizes[name] = int(size / (1024 * 1024))
             base["volume_sizes_mb"] = sizes
         except APIError:
@@ -514,6 +491,7 @@ class DockerService:
             return lock
 
     def start(self, instance) -> None:
+        prefer_bootable_image(instance)
         assert_runnable(instance)
         with self._lock_for(instance.container_name):
             self._start_locked(instance)
@@ -557,6 +535,7 @@ class DockerService:
             self._remove_sidecar(client, instance)
 
     def restart(self, instance) -> None:
+        prefer_bootable_image(instance)
         assert_runnable(instance)
         with self._lock_for(instance.container_name):
             client = self.connect()
@@ -578,6 +557,7 @@ class DockerService:
             self._sync_guest_proxy(client, instance)
 
     def rebuild(self, instance) -> None:
+        prefer_bootable_image(instance)
         assert_runnable(instance)
         with self._lock_for(instance.container_name):
             client = self.connect()
@@ -606,11 +586,13 @@ class DockerService:
             return "ajeno"
         if container is not None:
             try:
-                if container.status == "running":
-                    container.stop(timeout=20)
                 container.remove(force=True)
             except APIError as exc:
-                raise DockerOpError(clean_error(exc)) from exc
+                text = str(exc).lower()
+                if "already in progress" in text or "no such container" in text:
+                    self._wait_container_gone(client, instance.container_name)
+                else:
+                    raise DockerOpError(clean_error(exc)) from exc
         self._remove_sidecar(client, instance)
         if wipe_volume:
             try:
@@ -767,16 +749,15 @@ class DockerService:
             if not booted:
                 looping = {"stopped", "", "restarting"}
                 if not zygote or zygote in looping:
-                    hint = "Zygote no arranca. Suele ser Binder, pocos PIDs o Android 16 sin GPU."
+                    hint = "Android aún no arranca. Si pasa de un minuto, reconstruye; Binder tiene que estar en el servidor."
                 elif surface in looping:
-                    hint = "La pantalla no pinta. En un VPS sin GPU usa Android 15; Android 16 suele quedar negro."
+                    hint = "La pantalla todavía no pinta. Espera el arranque o reconstruye."
                 else:
-                    hint = "Android sigue en el inicio."
+                    hint = "Android está arrancando…"
                 with self._frame_lock:
                     self._boot_hint[name] = hint
                 self._remember_state(name, "booting")
-                if uptime < 25:
-                    return
+                return
             result = container.exec_run(guest_argv(["/system/bin/screencap", "-p"], SCREEN_JOIN_SEC), demux=False)
             code, output = exec_output(result)
             if code == 127:
@@ -806,7 +787,7 @@ class DockerService:
             self._release_capture(name)
 
     def _screen_loop(self) -> None:
-        while not self._bg_stop.wait(2.5):
+        while not self._bg_stop.wait(4):
             try:
                 self._sweep_screens()
             except Exception:

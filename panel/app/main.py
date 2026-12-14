@@ -468,6 +468,8 @@ def run_power_job(factory, docker, user_id: int | None, instance_id: int, action
             return
         user = db.get(User, user_id) if user_id else None
         bind_guest_proxy(db, instance)
+        if "16.0.0" in (instance.image or ""):
+            instance.image = "redroid/redroid:15.0.0_64only-latest"
         verbs = {
             "start": (docker.start, "en_ejecucion", "instancia_iniciar"),
             "stop": (docker.stop, "detenida", "instancia_detener"),
@@ -520,7 +522,6 @@ def _power_reply(request: Request, instance: Instance, *, message: str, already:
     }
     if _wants_json(request):
         return JSONResponse(payload)
-    flash(request, message, "ok")
     return redirect(f"/instancias/{instance.id}")
 
 
@@ -535,7 +536,7 @@ def change_power(request: Request, db: Session, user: User, instance: Instance, 
             docker.rebuild,
             "en_ejecucion",
             "instancia_reconstruir",
-            "Está reconstruyendo en segundo plano. Las apps y los datos se conservan.",
+            "Reconstruyendo. Las apps y los datos se conservan.",
         ),
     }
     if action not in verbs:
@@ -545,7 +546,7 @@ def change_power(request: Request, db: Session, user: User, instance: Instance, 
         return _power_reply(
             request,
             instance,
-            message="Ese teléfono ya trabaja en segundo plano. Puedes salir; no se vuelve a reconstruir.",
+            message="Ese teléfono ya se está iniciando.",
             already=True,
         )
     if action in ("start", "restart", "rebuild"):
@@ -574,7 +575,7 @@ def change_power(request: Request, db: Session, user: User, instance: Instance, 
     return _power_reply(
         request,
         instance,
-        message="El teléfono sigue en el servidor. Puedes salir de esta ventana.",
+        message="Listo.",
     )
 
 
@@ -1297,7 +1298,6 @@ async def create_instance(
     db.flush()
     add_audit(db, user, "instancia_crear", instance.name, instance.image)
     db.commit()
-    flash(request, "Entorno registrado. Inícialo cuando el servidor ya haya pasado el diagnóstico.", "ok")
     return redirect(f"/instancias/{instance.id}")
 
 
@@ -1588,6 +1588,7 @@ def delete_instance(
         return redirect(f"/instancias/{instance.id}")
     name = instance.name
     detail = "El contenedor ajeno se dejó intacto." if outcome == "ajeno" else ""
+    db.execute(delete(DeviceSnapshot).where(DeviceSnapshot.instance_id == instance.id))
     db.execute(delete(UserDevice).where(UserDevice.instance_id == instance.id))
     db.delete(instance)
     add_audit(db, user, "instancia_eliminar", name, detail)
@@ -2781,7 +2782,7 @@ def api_estado(
     live["logs"] = logs
     job = getattr(instance, "power_job", "") or ""
     if instance.status == "iniciando" or job:
-        live["status_label"] = JOB_LABELS.get(job, "en segundo plano")
+        live["status_label"] = JOB_LABELS.get(job, "iniciando")
         live["job"] = job
     else:
         live["status_label"] = STATUS_LABELS.get(live.get("status"), live.get("status") or "")

@@ -131,6 +131,12 @@
       if (event.target === modal) modal.classList.add("is-hidden");
     });
   });
+  document.addEventListener("keydown", function (event) {
+    if (event.key !== "Escape") return;
+    document.querySelectorAll(".modal:not(.is-hidden)").forEach(function (modal) {
+      modal.classList.add("is-hidden");
+    });
+  });
   document.querySelectorAll("[data-toggle-pass]").forEach(function (button) {
     button.addEventListener("click", function () {
       var input = button.parentElement.querySelector("input");
@@ -198,10 +204,7 @@
   function setDetailBusy(kind) {
     var text = powerLabels[kind] || "Espera";
     var banner = document.querySelector("[data-job-note]");
-    if (banner) {
-      banner.hidden = false;
-      banner.textContent = text + " en segundo plano. Puedes salir; el servidor sigue.";
-    }
+    if (banner) banner.hidden = true;
     var pill = document.querySelector("[data-status]");
     if (pill) pill.textContent = text;
     var root = document.querySelector("[data-live]");
@@ -211,6 +214,8 @@
       if (live) live.hidden = true;
       var label = root.querySelector("[data-boot-label]");
       if (label) label.textContent = text + "…";
+      var pct = root.querySelector("[data-boot-pct]");
+      if (pct) pct.textContent = "";
       var meta = document.querySelector(".device-meta time");
       if (meta) meta.textContent = text.toLowerCase();
     }
@@ -218,11 +223,9 @@
   function setLineBusy(id, kind) {
     var text = powerLabels[kind] || "Espera";
     var banner = document.querySelector("[data-line-banner]");
-    var first = document.querySelector('.device-line[data-id="' + id + '"]');
     if (banner) {
-      var name = first ? (first.getAttribute("data-name") || "") : "";
-      banner.hidden = false;
-      banner.textContent = text + (name ? " " + name : "");
+      banner.hidden = true;
+      banner.textContent = "";
     }
     linesOf(id).forEach(function (line) {
       line.classList.remove("is-on", "is-off", "is-boot", "is-starting", "is-stopping");
@@ -421,6 +424,7 @@
       var id = button.getAttribute("data-id");
       var running = button.getAttribute("data-running") === "si";
       var admin = button.getAttribute("data-admin") === "si";
+      gearMenu.setAttribute("data-device-name", button.getAttribute("data-name") || "");
       var power = gearMenu.querySelector("[data-gear-action='power']");
       var restart = gearMenu.querySelector("[data-gear-action='restart']");
       var edit = gearMenu.querySelector("[data-gear-action='edit']");
@@ -457,16 +461,21 @@
     });
   });
   if (gearMenu) {
-    gearMenu.querySelectorAll("[data-url]").forEach(function (item) {
+    gearMenu.querySelectorAll("[data-gear-action]").forEach(function (item) {
       item.addEventListener("click", function (event) {
-        if (item.getAttribute("data-gear-action") === "proxy") {
-          event.preventDefault();
+        var action = item.getAttribute("data-gear-action");
+        if (action === "edit") {
+          gearMenu.classList.add("is-hidden");
+          return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        if (action === "proxy") {
           openProxyAssign(item.getAttribute("data-id"), item.getAttribute("data-chosen") || "");
           gearMenu.classList.add("is-hidden");
           return;
         }
-        if (item.getAttribute("data-gear-action") === "move") {
-          event.preventDefault();
+        if (action === "move") {
           var moveModal = document.getElementById("moveFolderModal");
           var moveForm = document.getElementById("moveFolderForm");
           if (moveForm) moveForm.action = item.getAttribute("data-url");
@@ -474,18 +483,22 @@
           gearMenu.classList.add("is-hidden");
           return;
         }
-        if (item.getAttribute("data-gear-action") === "delete") {
-          event.preventDefault();
+        if (action === "delete") {
           var modal = document.getElementById("gearDeleteModal");
           var form = document.getElementById("gearDeleteForm");
-          if (form) form.action = item.getAttribute("data-url");
-          if (modal) modal.classList.remove("is-hidden");
+          var url = item.getAttribute("data-url") || "";
+          var name = gearMenu.getAttribute("data-device-name") || "este teléfono";
+          if (form) form.action = url;
+          if (modal) {
+            var label = modal.querySelector("[data-delete-name]");
+            if (label) label.textContent = name;
+            modal.classList.remove("is-hidden");
+          }
           gearMenu.classList.add("is-hidden");
           return;
         }
-        if (item.tagName === "A") return;
-        event.preventDefault();
         postAction(item.getAttribute("data-url"));
+        gearMenu.classList.add("is-hidden");
       });
     });
     gearMenu.addEventListener("click", function (event) { event.stopPropagation(); });
@@ -539,21 +552,17 @@
       .then(function (data) {
         form.removeAttribute("data-busy");
         if (!data || data.ok === false) {
-          var fail = document.querySelector("[data-job-note]");
+          var fail = document.querySelector("[data-boot-banner]");
           if (fail) {
             fail.hidden = false;
             fail.textContent = (data && data.message) || "No se pudo completar.";
           }
           return;
         }
-        var note = (data && data.message) || "El teléfono sigue en el servidor.";
         var pill = document.querySelector("[data-status]");
-        if (pill) pill.textContent = (data && data.status_label) || "en segundo plano";
+        if (pill) pill.textContent = (data && data.status_label) || "iniciando";
         var banner = document.querySelector("[data-job-note]");
-        if (banner) {
-          banner.hidden = false;
-          banner.textContent = note;
-        }
+        if (banner) banner.hidden = true;
         var match = location.pathname.match(/\/instancias\/(\d+)/);
         if (match) pollLine(match[1]);
       })
@@ -619,27 +628,26 @@
         return;
       }
       image.hidden = true;
-      var stalled = seconds >= 90 || state === "empty" || state === "timeout";
-      var cold = !ready && seconds > 0 && seconds < 90 && !stalled;
+      var windowSec = 180;
+      var stalled = seconds >= windowSec || state === "empty" || state === "timeout";
+      var cold = !ready && seconds > 0 && seconds < windowSec && !stalled;
       root.classList.toggle("is-cold-boot", !ready);
       var bootLabel = root.querySelector("[data-boot-label]");
       var bootFill = root.querySelector("[data-boot-fill]");
       var bootPct = root.querySelector("[data-boot-pct]");
       var label;
-      var pct;
+      var pct = null;
       if (stalled) {
-        label = hint || "Android no pinta pantalla. Pulsa Reconstruir ahora. Si vuelve a pasar, Binder no está bien en el servidor.";
-        pct = 100;
+        label = hint || "Android no pinta pantalla. Pulsa Reconstruir ahora.";
       } else if (cold) {
-        label = hint || "Android está arrancando. La imagen sale cuando termina el inicio.";
-        pct = Math.min(95, 8 + Math.round(seconds * 87 / 90));
+        label = hint || "Android está arrancando…";
+        pct = Math.min(95, 12 + Math.round(seconds * 83 / windowSec));
       } else {
-        label = hint || "Conectando con el teléfono en segundo plano…";
-        pct = 8;
+        label = hint || "Iniciando…";
       }
       if (bootLabel) bootLabel.textContent = label;
-      if (bootFill) bootFill.style.width = pct + "%";
-      if (bootPct) bootPct.textContent = stalled ? "—" : pct + "%";
+      if (bootFill) bootFill.style.width = (pct == null ? 12 : pct) + "%";
+      if (bootPct) bootPct.textContent = pct == null ? "" : pct + "%";
     }
 
     function paint() {

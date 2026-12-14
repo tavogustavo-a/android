@@ -4,7 +4,6 @@
 {% block content %}
 {% if user.role == "admin" %}{% include "_move_folder.html" %}{% include "_proxy_assign.html" %}{% endif %}
 {% if instance.last_error %}<p class="banner banner-error">{{ instance.last_error }}</p>{% endif %}
-<p class="banner banner-ok" data-job-note {% if instance.status != "iniciando" %}hidden{% endif %}>El teléfono trabaja en el servidor. Puedes salir de esta ventana; no se vuelve a crear al volver.</p>
 {% if "16.0.0" in instance.image %}
 <div class="banner banner-warn">
   <p>Android 16 no pinta pantalla en este VPS (sin GPU). Pasa a Android 15 y reconstruye; se conservan los datos.</p>
@@ -270,12 +269,15 @@
 <div id="deleteModal" class="modal is-hidden" role="dialog" aria-modal="true" aria-labelledby="deleteTitle">
   <form class="modal-card" method="post" action="/instancias/{{ instance.id }}/eliminar">
     <button type="button" class="modal-x" data-close aria-label="Cerrar">&times;</button>
-    <h2 id="deleteTitle">Eliminar entorno</h2>
-    <p>Se borra el teléfono entero: contenedor, última pantalla y todos los datos. Esto no se puede deshacer.</p>
+    <h2 id="deleteTitle">¿Estás seguro de eliminar?</h2>
+    <p>Se borra <strong>{{ instance.name }}</strong>: contenedor, pantalla y todos los datos. Esto no se puede deshacer.</p>
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="wipe" value="si">
-    <label class="check"><input type="checkbox" name="confirm" value="si" required> Confirmo que quiero eliminar este entorno</label>
-    <button class="btn btn-danger" type="submit">Eliminar entorno</button>
+    <input type="hidden" name="confirm" value="si">
+    <div class="modal-actions">
+      <button class="btn btn-ghost" type="button" data-close>Cancelar</button>
+      <button class="btn btn-danger" type="submit">Sí, eliminar</button>
+    </div>
   </form>
 </div>
 {% endif %}

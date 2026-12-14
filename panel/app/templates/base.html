@@ -54,30 +54,35 @@
       </header>
       {% endif %}
       <main id="contenido">
-        {% if flash %}
+        {% block notices %}
+        {% if flash and flash.category != "ok" %}
         <p class="banner banner-{{ flash.category }}" role="status">{{ flash.message }}</p>
         {% endif %}
+        {% endblock %}
         {% block content %}{% endblock %}
       </main>
     </div>
   </div>
   <div id="gearMenu" class="ctx is-hidden" role="menu">
-    <button type="button" data-gear-action="power">Iniciar</button>
-    <button type="button" data-gear-action="restart">Reiniciar</button>
+    <button type="button" data-gear-action="power" data-url="/instancias/0/iniciar">Iniciar</button>
+    <button type="button" data-gear-action="restart" data-url="/instancias/0/reiniciar">Reiniciar</button>
     <a data-gear-action="edit" href="/instancias">Editar</a>
     <button type="button" class="proxy-link" data-gear-action="proxy" data-url="/instancias/0/proxy">Proxys</button>
     <a href="/auditoria">Registro-Auditoría</a>
-    <button type="button" class="danger" data-gear-action="delete">Eliminar</button>
+    <button type="button" class="danger" data-gear-action="delete" data-url="/instancias/0/eliminar">Eliminar</button>
   </div>
   <div id="gearDeleteModal" class="modal is-hidden" role="dialog" aria-modal="true" aria-labelledby="gearDeleteTitle">
     <form id="gearDeleteForm" class="modal-card" method="post" action="/instancias/0/eliminar">
       <button type="button" class="modal-x" data-close aria-label="Cerrar">&times;</button>
-      <h2 id="gearDeleteTitle">Eliminar entorno</h2>
-      <p>Se borra el teléfono entero: contenedor, última pantalla y todos los datos. Esto no se puede deshacer.</p>
+      <h2 id="gearDeleteTitle">¿Estás seguro de eliminar?</h2>
+      <p>Se borra <strong data-delete-name>este teléfono</strong>: contenedor, pantalla y todos los datos. Esto no se puede deshacer.</p>
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="wipe" value="si">
-      <label class="check"><input type="checkbox" name="confirm" value="si" required> Confirmo que quiero eliminar este entorno</label>
-      <button class="btn btn-danger" type="submit">Eliminar entorno</button>
+      <input type="hidden" name="confirm" value="si">
+      <div class="modal-actions">
+        <button class="btn btn-ghost" type="button" data-close>Cancelar</button>
+        <button class="btn btn-danger" type="submit">Sí, eliminar</button>
+      </div>
     </form>
   </div>
   <div id="powerWait" class="power-wait" hidden>
@@ -86,6 +91,6 @@
       <p data-power-label>Iniciando…</p>
     </div>
   </div>
-  <script src="/static/app.js?v=38"></script>
+  <script src="/static/app.js?v=40"></script>
 </body>
 </html>

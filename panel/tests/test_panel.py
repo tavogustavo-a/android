@@ -316,11 +316,13 @@ def test_start_does_not_publish_ports(monkeypatch):
     assert "5555" not in repr(kwargs)
     assert kwargs["privileged"] is True
     assert "androidboot.redroid_gpu_mode=guest" in command
+    assert "androidboot.use_memfd=1" in command
     assert not any(part.startswith("ro.serialno") or part.startswith("ro.build.") for part in command)
-    assert any("swiftshader" in part for part in command)
+    assert not any("swiftshader" in part for part in command)
+    assert "ipc_mode" not in kwargs
     assert kwargs["pids_limit"] == 65535
     assert kwargs.get("cgroupns") == "host"
-    assert "/dev/binderfs" not in kwargs["volumes"]
+    assert all(not str(src).startswith("/dev") for src in kwargs["volumes"])
 
 
 def test_config_hash_stays_put_if_identity_or_binder_change(monkeypatch):
@@ -610,6 +612,17 @@ def test_device_list_renders_as_a_status_line():
     assert "device-line is-off" in off
     assert "Apagado" not in off
     assert 'class="phone"' not in off
+
+
+def test_gear_delete_opens_a_confirm_modal():
+    html = (ROOT / "panel" / "app" / "templates" / "base.html").read_text(encoding="utf-8")
+    js = (ROOT / "panel" / "app" / "static" / "app.js").read_text(encoding="utf-8")
+    assert "¿Estás seguro de eliminar?" in html
+    assert 'name="confirm" value="si"' in html
+    assert "Sí, eliminar" in html
+    assert 'data-gear-action="delete"' in html
+    assert 'querySelectorAll("[data-gear-action]")' in js
+    assert "gearDeleteModal" in js
 
 
 def test_scripts_keep_adb_off_the_public_internet():
