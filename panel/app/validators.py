@@ -11,11 +11,11 @@ NAME_RE = re.compile(r"^[a-z][a-z0-9-]{1,30}[a-z0-9]$")
 USER_RE = re.compile(r"^[a-z][a-z0-9_-]{2,31}$")
 
 IMAGE_CHOICES: list[tuple[str, str]] = [
-    ("redroid/redroid:16.0.0_64only-latest", "Android 16, solo 64 bits"),
-    ("redroid/redroid:15.0.0_64only-latest", "Android 15, solo 64 bits"),
+    ("redroid/redroid:15.0.0_64only-latest", "Android 15, solo 64 bits (recomendado)"),
     ("redroid/redroid:14.0.0_64only-latest", "Android 14, solo 64 bits"),
     ("redroid/redroid:13.0.0_64only-latest", "Android 13, solo 64 bits"),
     ("redroid/redroid:12.0.0_64only-latest", "Android 12, solo 64 bits"),
+    ("redroid/redroid:16.0.0_64only-latest", "Android 16, solo 64 bits (suele quedar en negro sin GPU)"),
 ]
 ALLOWED_IMAGES = {value for value, _label in IMAGE_CHOICES}
 IMAGE_LABELS = {value: label for value, label in IMAGE_CHOICES}

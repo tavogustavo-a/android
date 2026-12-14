@@ -42,7 +42,7 @@ docker run -d \
   --cgroupns=host \
   --shm-size 256m \
   -v redroid-prueba-data:/data \
-  redroid/redroid:16.0.0_64only-latest \
+  redroid/redroid:15.0.0_64only-latest \
   androidboot.redroid_width=720 \
   androidboot.redroid_height=1280 \
   androidboot.redroid_dpi=320 \

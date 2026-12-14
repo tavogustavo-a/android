@@ -62,7 +62,7 @@
         <option value="{{ value }}" {% if form.image == value %}selected{% endif %}>{{ label }}</option>
         {% endfor %}
       </select>
-      <span class="help">Solo las tres versiones más recientes, en 64 bits: Android 16, 15 y 14.</span>
+      <span class="help">En un VPS sin GPU usa Android 15. Android 16 deja zygote y la pantalla reiniciándose y el teléfono queda negro.</span>
     </label>
     <label>Memoria (MB)
       <input name="memory_mb" type="number" min="1024" max="8192" step="128" value="{{ form.memory_mb }}" required>
