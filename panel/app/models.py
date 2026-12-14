@@ -97,6 +97,7 @@ class Instance(Base):
     identity_sensor_gyro: Mapped[bool] = mapped_column(Boolean, default=True)
     identity_sensor_light: Mapped[bool] = mapped_column(Boolean, default=True)
     status: Mapped[str] = mapped_column(String(24), default="detenida")
+    power_job: Mapped[str] = mapped_column(String(24), default="")
     last_error: Mapped[str] = mapped_column(String(500), default="")
     container_created: Mapped[bool] = mapped_column(Boolean, default=False)
     created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)

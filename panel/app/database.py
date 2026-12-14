@@ -71,6 +71,8 @@ def _ensure_instance_columns(engine) -> None:
         for column, ddl in identity_columns.items():
             if column not in existing:
                 conn.exec_driver_sql(f"ALTER TABLE instances ADD COLUMN {column} {ddl}")
+        if "power_job" not in existing:
+            conn.exec_driver_sql("ALTER TABLE instances ADD COLUMN power_job VARCHAR(24) DEFAULT ''")
 
 
 def ensure_admin(session_factory, settings) -> None:

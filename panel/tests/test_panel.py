@@ -2,7 +2,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from docker.errors import NotFound
+from docker.errors import APIError, NotFound
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
@@ -235,6 +235,66 @@ def test_parse_identity_rejects_bad_mac():
     assert errors
 
 
+def test_clean_error_hides_docker_409():
+    from docker.errors import APIError
+
+    from app.docker_manager import clean_error
+
+    exc = APIError(
+        "409 Client Error for http://docker/localhost/v1.52/containers/abc"
+        '?v=False&link=False&force=True: Conflict ("removal of container abc is already in progress")'
+    )
+    message = clean_error(exc)
+    assert "http://" not in message
+    assert "409" not in message
+    assert "reconstruir" in message.lower()
+
+
+def test_recreate_waits_if_remove_already_started(monkeypatch):
+    inst = sample_instance()
+    gets = {"n": 0}
+
+    class Existing:
+        name = inst.container_name
+        status = "running"
+        labels = {"managed-by": "android-panel"}
+
+        def stop(self, timeout=20):
+            return None
+
+        def remove(self, force=True):
+            raise APIError('Conflict ("removal of container x is already in progress")')
+
+    class Containers:
+        def __init__(self):
+            self.ran = None
+
+        def get(self, name):
+            if name != inst.container_name:
+                raise NotFound("missing")
+            gets["n"] += 1
+            if gets["n"] >= 3:
+                raise NotFound("missing")
+            return Existing()
+
+        def run(self, image, command=None, **kwargs):
+            self.ran = (image, command, kwargs)
+            return SimpleNamespace(status="running")
+
+    class FakeClient:
+        def __init__(self):
+            self.containers = Containers()
+            self.networks = FakeLookup()
+            self.volumes = FakeLookup()
+
+    service = DockerService()
+    client = FakeClient()
+    monkeypatch.setattr(service, "connect", lambda: client)
+    monkeypatch.setattr(service, "_wait_container_gone", lambda *args, **kwargs: None)
+    service.rebuild(inst)
+    assert client.containers.ran is not None
+
+
 def test_start_does_not_publish_ports(monkeypatch):
     containers = FakeContainers()
 
@@ -253,7 +313,8 @@ def test_start_does_not_publish_ports(monkeypatch):
     assert "5555" not in repr(kwargs)
     assert kwargs["privileged"] is True
     assert "androidboot.redroid_gpu_mode=guest" in command
-    assert all(not part.startswith("ro.") for part in command)
+    assert not any(part.startswith("ro.serialno") or part.startswith("ro.build.") for part in command)
+    assert any("swiftshader" in part for part in command)
     assert kwargs["pids_limit"] == 65535
     assert kwargs.get("cgroupns") == "host"
     assert "/dev/binderfs" not in kwargs["volumes"]
@@ -278,6 +339,7 @@ def test_rebuild_recreates_container_and_keeps_volume(monkeypatch):
     removed = []
 
     class Existing:
+        name = inst.container_name
         status = "running"
         labels = {"managed-by": "android-panel", "config-hash": "viejo"}
 

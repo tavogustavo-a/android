@@ -196,6 +196,10 @@
     }
     layer.hidden = false;
   }
+  function hidePowerWait() {
+    var layer = document.getElementById("powerWait");
+    if (layer) layer.hidden = true;
+  }
   function postAction(url) {
     var form = document.createElement("form");
     form.method = "post";
@@ -378,9 +382,41 @@
     var kind = powerKind(form.getAttribute("action") || "");
     if (!kind) return;
     event.preventDefault();
+    if (form.getAttribute("data-busy") === "si") return;
+    form.setAttribute("data-busy", "si");
+    form.querySelectorAll("button").forEach(function (button) { button.disabled = true; });
+    showPowerWait(kind);
     var body = new FormData(form);
-    fetch(form.action, { method: "POST", body: body, credentials: "same-origin" })
-      .finally(function () { window.location.reload(); });
+    fetch(form.action, {
+      method: "POST",
+      body: body,
+      credentials: "same-origin",
+      headers: { Accept: "application/json" }
+    })
+      .then(function (response) { return response.json().catch(function () { return {}; }); })
+      .then(function (data) {
+        hidePowerWait();
+        if (!data || data.ok === false) {
+          form.removeAttribute("data-busy");
+          form.querySelectorAll("button").forEach(function (button) { button.disabled = false; });
+        }
+        var note = (data && data.message) || "El teléfono sigue en el servidor.";
+        var pill = document.querySelector("[data-status]");
+        if (pill) pill.textContent = (data && data.status_label) || "en segundo plano";
+        document.querySelectorAll("[data-live]").forEach(function (root) {
+          if (typeof root._setScreen === "function") root._setScreen(true);
+        });
+        var banner = document.querySelector("[data-job-note]");
+        if (banner) {
+          banner.hidden = false;
+          banner.textContent = note;
+        }
+      })
+      .catch(function () {
+        hidePowerWait();
+        form.removeAttribute("data-busy");
+        form.querySelectorAll("button").forEach(function (button) { button.disabled = false; });
+      });
   }, true);
 
   document.querySelectorAll("[data-live]").forEach(function (root) {
@@ -640,30 +676,31 @@
     });
   }
 
+  var pollTimer = null;
+  function schedule(ms) {
+    if (pollTimer) window.clearTimeout(pollTimer);
+    pollTimer = window.setTimeout(tick, ms);
+  }
+
   function tick() {
     fetch(url, { headers: { Accept: "application/json" } })
       .then(function (response) {
-        if (!response.ok) {
-          return null;
-        }
+        if (!response.ok) return null;
         return response.json();
       })
       .then(function (data) {
         if (!data) {
+          schedule(15000);
           return;
         }
-        if (data.cpu_percent != null) {
-          setText("[data-cpu]", data.cpu_percent + " %");
-        }
-        if (data.memory_mb != null) {
-          setText("[data-ram]", data.memory_mb + " MB");
-        }
-        if (data.status_label) {
-          setText("[data-status]", data.status_label);
-        }
+        if (data.cpu_percent != null) setText("[data-cpu]", data.cpu_percent + " %");
+        if (data.memory_mb != null) setText("[data-ram]", data.memory_mb + " MB");
+        if (data.status_label) setText("[data-status]", data.status_label);
         if (typeof data.status === "string") {
           document.querySelectorAll("[data-live]").forEach(function (root) {
-            if (typeof root._setScreen === "function") root._setScreen(data.status === "running");
+            if (typeof root._setScreen === "function") {
+              root._setScreen(data.status === "running" || data.db_status === "iniciando");
+            }
           });
         }
         if (Array.isArray(data.instances)) {
@@ -673,26 +710,31 @@
           });
         }
         var logs = document.querySelector("[data-logs]");
-        if (logs && typeof data.logs === "string") {
-          logs.textContent = data.logs || "Sin registros todavía.";
-        }
+        if (logs && typeof data.logs === "string") logs.textContent = data.logs || "Sin registros todavía.";
         if (data.ok === false && data.message) {
           var banners = Array.prototype.slice.call(document.querySelectorAll(".banner"));
           var alreadyShown = banners.some(function (node) {
             return node.textContent.indexOf(data.message) !== -1;
           });
-          if (!alreadyShown) {
-            setText("[data-metrics-note]", data.message);
-          }
+          if (!alreadyShown) setText("[data-metrics-note]", data.message);
         }
+        if (data.db_status && data.db_status !== "iniciando") {
+          document.querySelectorAll("form[data-busy]").forEach(function (form) {
+            form.removeAttribute("data-busy");
+            form.querySelectorAll("button").forEach(function (button) { button.disabled = false; });
+          });
+          var jobNote = document.querySelector("[data-job-note]");
+          if (jobNote && !data.job) jobNote.hidden = true;
+        }
+        schedule(data.job || data.db_status === "iniciando" ? 2000 : 15000);
       })
       .catch(function () {
         setText("[data-metrics-note]", "No se pudo actualizar la medición.");
+        schedule(15000);
       });
   }
 
   tick();
-  window.setInterval(tick, 15000);
 })();
 
 (function () {

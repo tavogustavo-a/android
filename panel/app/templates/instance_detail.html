@@ -4,6 +4,7 @@
 {% block content %}
 {% if user.role == "admin" %}{% include "_move_folder.html" %}{% include "_proxy_assign.html" %}{% endif %}
 {% if instance.last_error %}<p class="banner banner-error">{{ instance.last_error }}</p>{% endif %}
+<p class="banner banner-ok" data-job-note {% if instance.status != "iniciando" %}hidden{% endif %}>El teléfono trabaja en el servidor. Puedes salir de esta ventana; no se vuelve a crear al volver.</p>
 {% if live.message and (not flash or flash.message != live.message) %}<p class="banner banner-warn">{{ live.message }}</p>{% endif %}
 <div class="detail-layout" data-context>
   <div class="stage">
@@ -57,7 +58,7 @@
 
 <section class="card" id="recursos">
   <h2>Recursos</h2>
-  <p class="help">Como en VMOS: sube RAM, CPU o cambia la pantalla y reconstruye. El sistema se arma otra vez y las apps se conservan. Solo Eliminar borra los datos.</p>
+  <p class="help">Como en VMOS: sube RAM, CPU o cambia la pantalla y reconstruye. El Android vive en el servidor: salir de esta página no lo apaga ni lo vuelve a crear. Solo Eliminar borra los datos.</p>
   <form method="post" action="/instancias/{{ instance.id }}/recursos" class="resource-form">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <label>RAM

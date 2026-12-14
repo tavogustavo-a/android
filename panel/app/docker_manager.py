@@ -40,7 +40,7 @@ BINDER_PATHS = (
 # Una captura colgada no puede ocupar el worker del panel ni encadenar otra.
 SCREEN_JOIN_SEC = 8
 # Sube con cada cambio de arranque (PIDs, cgroup, Binder) para recrear el contenedor.
-ENGINE_REV = "boot3"
+ENGINE_REV = "boot4"
 
 
 def guest_argv(args: list[str], seconds: int) -> list[str]:
@@ -203,6 +203,12 @@ def container_command(instance) -> list[str]:
         f"androidboot.redroid_dpi={int(instance.dpi)}",
         f"androidboot.redroid_fps={int(instance.fps)}",
         "androidboot.redroid_gpu_mode=guest",
+        "androidboot.redroid_net_ndns=8.8.8.8,1.1.1.1",
+        "ro.hardware.egl=swiftshader",
+        "ro.opengles.version=196609",
+        "persist.sys.force_sw_gles=1",
+        "debug.sf.nobootanimation=1",
+        "qemu.hw.mainkeys=0",
     ]
     if instance.use_memfd:
         command.append("androidboot.use_memfd=1")
@@ -222,6 +228,12 @@ def build_run_kwargs(instance) -> dict:
         "detach": True,
         "privileged": True,
         "cgroupns": "host",
+        "ipc_mode": "host",
+        "security_opt": ["seccomp=unconfined"],
+        "environment": {
+            "ANDROID_EGL": "swiftshader",
+            "GALLIUM_DRIVER": "llvmpipe",
+        },
         "shm_size": "256m",
         "mem_limit": f"{int(instance.memory_mb)}m",
         "memswap_limit": f"{int(instance.memory_mb)}m",
@@ -273,6 +285,11 @@ def memory_used_mb(stats: dict) -> int:
 
 def clean_error(exc: Exception) -> str:
     text = " ".join(str(exc).split())
+    lower = text.lower()
+    if "already in progress" in lower or ("removal of container" in lower and "409" in text):
+        return "Todavía se estaba quitando el contenedor anterior. Espera un momento y vuelve a reconstruir."
+    if "409" in text and "conflict" in lower:
+        return "Docker aún no terminó la operación anterior. Espera e inténtalo de nuevo."
     return text[:400] or "Error de Docker."
 
 
@@ -340,6 +357,8 @@ class DockerService:
         self._screen_state: dict[str, str] = {}
         self._screen_uptime: dict[str, float] = {}
         self._boot_hint: dict[str, str] = {}
+        self._op_locks: dict[str, threading.Lock] = {}
+        self._op_guard = threading.Lock()
         self._screen_dir = Path(screen_dir) if screen_dir else None
         self._bg_stop = threading.Event()
         if self._screen_dir:
@@ -430,8 +449,20 @@ class DockerService:
             return False
         return is_ours(container)
 
+    def _lock_for(self, name: str) -> threading.Lock:
+        with self._op_guard:
+            lock = self._op_locks.get(name)
+            if lock is None:
+                lock = threading.Lock()
+                self._op_locks[name] = lock
+            return lock
+
     def start(self, instance) -> None:
         assert_runnable(instance)
+        with self._lock_for(instance.container_name):
+            self._start_locked(instance)
+
+    def _start_locked(self, instance) -> None:
         client = self.connect()
         try:
             container = client.containers.get(instance.container_name)
@@ -453,52 +484,55 @@ class DockerService:
 
     def stop(self, instance) -> None:
         assert_identity(instance)
-        client = self.connect()
-        try:
-            container = client.containers.get(instance.container_name)
-        except NotFound:
-            self._remove_sidecar(client, instance)
-            return
-        if not is_ours(container):
-            raise DockerOpError("Hay un contenedor con ese nombre que no pertenece al panel.")
-        if container.status == "running":
+        with self._lock_for(instance.container_name):
+            client = self.connect()
             try:
-                container.stop(timeout=20)
-            except APIError as exc:
-                raise DockerOpError(clean_error(exc)) from exc
-        self._remove_sidecar(client, instance)
+                container = client.containers.get(instance.container_name)
+            except NotFound:
+                self._remove_sidecar(client, instance)
+                return
+            if not is_ours(container):
+                raise DockerOpError("Hay un contenedor con ese nombre que no pertenece al panel.")
+            if container.status == "running":
+                try:
+                    container.stop(timeout=20)
+                except APIError as exc:
+                    raise DockerOpError(clean_error(exc)) from exc
+            self._remove_sidecar(client, instance)
 
     def restart(self, instance) -> None:
         assert_runnable(instance)
-        client = self.connect()
-        try:
-            container = client.containers.get(instance.container_name)
-        except NotFound:
-            self._prepare_and_run(client, instance)
-            return
-        if not is_ours(container):
-            raise DockerOpError("Hay un contenedor con ese nombre que no pertenece al panel.")
-        if (container.labels or {}).get("config-hash") != config_hash(instance):
-            self._recreate(client, container, instance)
-            return
-        try:
-            container.restart(timeout=20)
-        except APIError as exc:
-            raise DockerOpError(clean_error(exc)) from exc
-        self._apply_runtime_identity(client, instance)
-        self._sync_guest_proxy(client, instance)
+        with self._lock_for(instance.container_name):
+            client = self.connect()
+            try:
+                container = client.containers.get(instance.container_name)
+            except NotFound:
+                self._prepare_and_run(client, instance)
+                return
+            if not is_ours(container):
+                raise DockerOpError("Hay un contenedor con ese nombre que no pertenece al panel.")
+            if (container.labels or {}).get("config-hash") != config_hash(instance):
+                self._recreate(client, container, instance)
+                return
+            try:
+                container.restart(timeout=20)
+            except APIError as exc:
+                raise DockerOpError(clean_error(exc)) from exc
+            self._apply_runtime_identity(client, instance)
+            self._sync_guest_proxy(client, instance)
 
     def rebuild(self, instance) -> None:
         assert_runnable(instance)
-        client = self.connect()
-        try:
-            container = client.containers.get(instance.container_name)
-        except NotFound:
-            self._prepare_and_run(client, instance)
-            return
-        if not is_ours(container):
-            raise DockerOpError("Hay un contenedor con ese nombre que no pertenece al panel.")
-        self._recreate(client, container, instance)
+        with self._lock_for(instance.container_name):
+            client = self.connect()
+            try:
+                container = client.containers.get(instance.container_name)
+            except NotFound:
+                self._prepare_and_run(client, instance)
+                return
+            if not is_ours(container):
+                raise DockerOpError("Hay un contenedor con ese nombre que no pertenece al panel.")
+            self._recreate(client, container, instance)
 
     def remove(self, instance, wipe_volume: bool) -> str:
         assert_identity(instance)
@@ -957,13 +991,39 @@ class DockerService:
         self._sync_guest_proxy(client, instance)
         return "applied" if getattr(instance, "guest_proxy", None) else "cleared"
 
-    def _recreate(self, client, container, instance) -> None:
+    def _wait_container_gone(self, client, name: str, seconds: float = 40) -> None:
+        deadline = time.time() + seconds
+        while time.time() < deadline:
+            try:
+                client.containers.get(name)
+            except NotFound:
+                return
+            time.sleep(0.4)
+        raise DockerOpError("Docker no terminó de quitar el contenedor. Espera e inténtalo de nuevo.")
+
+    def _remove_container(self, client, container) -> None:
+        name = container.name
         try:
-            if container.status == "running":
+            if getattr(container, "status", "") == "running":
                 container.stop(timeout=20)
-            container.remove(force=True)
         except APIError as exc:
-            raise DockerOpError(clean_error(exc)) from exc
+            text = str(exc).lower()
+            if "not running" not in text and "already" not in text and "no such container" not in text:
+                raise DockerOpError(clean_error(exc)) from exc
+        except NotFound:
+            return
+        try:
+            container.remove(force=True)
+        except NotFound:
+            return
+        except APIError as exc:
+            text = str(exc).lower()
+            if "already in progress" not in text and "no such container" not in text:
+                raise DockerOpError(clean_error(exc)) from exc
+        self._wait_container_gone(client, name)
+
+    def _recreate(self, client, container, instance) -> None:
+        self._remove_container(client, container)
         self._prepare_and_run(client, instance)
 
     def _sync_guest_proxy(self, client, instance) -> None:
@@ -1033,7 +1093,9 @@ class DockerService:
         try:
             sidecar.remove(force=True)
         except APIError as exc:
-            raise DockerOpError(clean_error(exc)) from exc
+            text = str(exc).lower()
+            if "already in progress" not in text and "no such container" not in text:
+                raise DockerOpError(clean_error(exc)) from exc
 
     def _schedule_android_proxy(self, instance, host: str, country_code: str = "") -> None:
         host = (host or "").strip()
@@ -1166,7 +1228,15 @@ class DockerService:
         image = kwargs.pop("image")
         command = kwargs.pop("command")
         last_error = None
-        for drop in ((), ("memswap_limit",), ("cgroupns",), ("shm_size",), ("memswap_limit", "cgroupns", "shm_size")):
+        for drop in (
+            (),
+            ("memswap_limit",),
+            ("cgroupns",),
+            ("shm_size",),
+            ("ipc_mode",),
+            ("security_opt",),
+            ("memswap_limit", "cgroupns", "shm_size", "ipc_mode", "security_opt"),
+        ):
             trial = dict(kwargs)
             for key in drop:
                 trial.pop(key, None)

@@ -52,6 +52,7 @@ from app.proxy_util import (
 )
 from app.present import (
     ACTION_LABELS,
+    JOB_LABELS,
     ROLE_LABELS,
     STAGES,
     STATUS_LABELS,
@@ -459,12 +460,14 @@ def run_power_job(factory, docker, user_id: int | None, instance_id: int, action
             else:
                 instance.status = "error"
                 instance.last_error = message[:500]
+            instance.power_job = ""
             instance.container_created = bool(instance.container_created or docker.owns_container(instance))
             instance.updated_at = utcnow()
             add_audit(db, user, "instancia_error", instance.name, message)
             db.commit()
             return
         instance.status = status
+        instance.power_job = ""
         instance.last_error = ""
         instance.container_created = True
         instance.updated_at = utcnow()
@@ -472,6 +475,27 @@ def run_power_job(factory, docker, user_id: int | None, instance_id: int, action
         db.commit()
     finally:
         db.close()
+
+
+def _wants_json(request: Request) -> bool:
+    accept = (request.headers.get("accept") or "").lower()
+    return "application/json" in accept
+
+
+def _power_reply(request: Request, instance: Instance, *, message: str, already: bool = False):
+    job = getattr(instance, "power_job", "") or ""
+    payload = {
+        "ok": True,
+        "already": already,
+        "status": instance.status,
+        "job": job,
+        "status_label": JOB_LABELS.get(job, "en segundo plano"),
+        "message": message,
+    }
+    if _wants_json(request):
+        return JSONResponse(payload)
+    flash(request, message, "ok")
+    return redirect(f"/instancias/{instance.id}")
 
 
 def change_power(request: Request, db: Session, user: User, instance: Instance, action: str):
@@ -490,11 +514,21 @@ def change_power(request: Request, db: Session, user: User, instance: Instance, 
     }
     function, status, audit_action, message = verbs[action]
     if action in ("start", "restart", "rebuild"):
+        if instance.status == "iniciando" and (instance.power_job or "") in {"start", "restart", "rebuild"}:
+            return _power_reply(
+                request,
+                instance,
+                message="Ese teléfono ya trabaja en segundo plano. Puedes salir; no se vuelve a reconstruir.",
+                already=True,
+            )
         blocked = host_power_error(docker, db, instance)
         if blocked:
+            if _wants_json(request):
+                return JSONResponse({"ok": False, "message": blocked}, status_code=409)
             flash(request, blocked, "warn")
             return redirect(f"/instancias/{instance.id}")
         instance.status = "iniciando"
+        instance.power_job = action
         instance.last_error = ""
         instance.updated_at = utcnow()
         db.commit()
@@ -508,8 +542,11 @@ def change_power(request: Request, db: Session, user: User, instance: Instance, 
                 name=f"power-{instance.id}",
                 daemon=True,
             ).start()
-        flash(request, "Está arrancando en segundo plano. Puedes seguir usando el panel.", "ok")
-        return redirect(f"/instancias/{instance.id}")
+        return _power_reply(
+            request,
+            instance,
+            message="El teléfono sigue en el servidor. Puedes salir de esta ventana.",
+        )
     try:
         function(instance)
     except DockerOpError as exc:
@@ -1268,6 +1305,7 @@ def create_instance(
         fps=spec.fps,
         use_memfd=spec.use_memfd,
         status="detenida",
+        power_job="",
         last_error="",
         container_created=False,
         created_by_id=user.id,
@@ -2762,7 +2800,18 @@ def api_estado(
         logs = ""
     live["ok"] = not live.get("message")
     live["logs"] = logs
-    live["status_label"] = STATUS_LABELS.get(live.get("status"), live.get("status") or "")
+    job = getattr(instance, "power_job", "") or ""
+    if instance.status == "iniciando" or job:
+        live["status_label"] = JOB_LABELS.get(job, "en segundo plano")
+        live["job"] = job
+    else:
+        live["status_label"] = STATUS_LABELS.get(live.get("status"), live.get("status") or "")
+        live["job"] = ""
+    hint_fn = getattr(docker, "boot_hint", None)
+    live["boot_hint"] = hint_fn(instance) if hint_fn else ""
+    up_fn = getattr(docker, "screen_uptime", None)
+    live["uptime"] = int(up_fn(instance) if up_fn else 0)
+    live["db_status"] = instance.status
     return live
 
 
