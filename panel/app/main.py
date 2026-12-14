@@ -2694,10 +2694,13 @@ def pantalla(
     state = state_fn(instance) if state_fn else ("ready" if frame else "booting")
     uptime_fn = getattr(request.app.state.docker, "screen_uptime", None)
     uptime = int(uptime_fn(instance) if uptime_fn else 0)
+    hint_fn = getattr(request.app.state.docker, "boot_hint", None)
+    hint = (hint_fn(instance) if hint_fn else "") or ""
     headers = {
         "Cache-Control": "no-store",
         "X-Screen-State": state or "booting",
         "X-Uptime-Sec": str(max(0, uptime)),
+        "X-Boot-Hint": hint[:180],
     }
     if not frame:
         return Response(status_code=204, headers=headers)

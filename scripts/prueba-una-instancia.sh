@@ -36,9 +36,11 @@ docker run -d \
   --restart unless-stopped \
   --memory 2g \
   --cpus 1 \
-  --pids-limit 2048 \
+  --pids-limit 65535 \
   --network android-panel-net \
   -p 127.0.0.1:5555:5555 \
+  --cgroupns=host \
+  --shm-size 256m \
   -v redroid-prueba-data:/data \
   redroid/redroid:16.0.0_64only-latest \
   androidboot.redroid_width=720 \

@@ -39,6 +39,8 @@ BINDER_PATHS = (
 )
 # Una captura colgada no puede ocupar el worker del panel ni encadenar otra.
 SCREEN_JOIN_SEC = 8
+# Sube con cada cambio de arranque (PIDs, cgroup, Binder) para recrear el contenedor.
+ENGINE_REV = "boot3"
 
 
 def guest_argv(args: list[str], seconds: int) -> list[str]:
@@ -132,6 +134,39 @@ def host_has_binderfs() -> bool:
     return Path("/host-dev/binderfs").is_dir() or Path("/dev/binderfs").is_dir()
 
 
+def host_dev_exists(host_path: str) -> bool:
+    panel = Path("/host-dev") / host_path.removeprefix("/dev/")
+    try:
+        return Path(host_path).exists() or panel.exists()
+    except OSError:
+        return False
+
+
+def binder_volume_mounts() -> dict[str, dict]:
+    # Privileged ya ve /dev del host. No montar la carpeta binderfs: tapa
+    # /dev/binder y Android se queda en el arranque. Si solo hay nodos
+    # binderfs, se enlazan con los nombres que abre Redroid.
+    if host_dev_exists("/dev/binder"):
+        pairs = (
+            ("/dev/binder", "/dev/binder"),
+            ("/dev/hwbinder", "/dev/hwbinder"),
+            ("/dev/vndbinder", "/dev/vndbinder"),
+        )
+    elif host_dev_exists("/dev/binderfs/binder"):
+        pairs = (
+            ("/dev/binderfs/binder", "/dev/binder"),
+            ("/dev/binderfs/hwbinder", "/dev/hwbinder"),
+            ("/dev/binderfs/vndbinder", "/dev/vndbinder"),
+        )
+    else:
+        return {}
+    mounts: dict[str, dict] = {}
+    for src, dest in pairs:
+        if host_dev_exists(src):
+            mounts[src] = {"bind": dest, "mode": "rw"}
+    return mounts
+
+
 def config_hash(instance) -> str:
     material = "|".join(
         [
@@ -143,6 +178,7 @@ def config_hash(instance) -> str:
             str(int(instance.dpi)),
             str(int(instance.fps)),
             "1" if instance.use_memfd else "0",
+            ENGINE_REV,
         ]
     )
     return hashlib.sha256(material.encode()).hexdigest()[:16]
@@ -176,17 +212,17 @@ def container_command(instance) -> list[str]:
 
 def build_run_kwargs(instance) -> dict:
     # Sin "ports": el puerto ADB queda dentro de la red Docker.
-    # Binder tiene que existir antes de que Android arranque. Montarlo después
-    # no revive la pantalla: screencap se queda colgado.
+    # Privileged basta para Binder. 2048 PIDs ahogan Android 15/16 (zygote).
     volumes = {instance.volume_name: {"bind": "/data", "mode": "rw"}}
-    if host_has_binderfs():
-        volumes["/dev/binderfs"] = {"bind": "/dev/binderfs", "mode": "rw"}
+    volumes.update(binder_volume_mounts())
     return {
         "image": instance.image,
         "command": container_command(instance),
         "name": instance.container_name,
         "detach": True,
         "privileged": True,
+        "cgroupns": "host",
+        "shm_size": "256m",
         "mem_limit": f"{int(instance.memory_mb)}m",
         "memswap_limit": f"{int(instance.memory_mb)}m",
         "nano_cpus": int(round(float(instance.cpu) * 1_000_000_000)),
@@ -199,7 +235,7 @@ def build_run_kwargs(instance) -> dict:
         },
         "restart_policy": {"Name": "unless-stopped"},
         "log_config": {"type": "json-file", "config": {"max-size": "10m", "max-file": "3"}},
-        "pids_limit": 2048,
+        "pids_limit": 65535,
     }
 
 
@@ -303,6 +339,7 @@ class DockerService:
         self._inflight: set[str] = set()
         self._screen_state: dict[str, str] = {}
         self._screen_uptime: dict[str, float] = {}
+        self._boot_hint: dict[str, str] = {}
         self._screen_dir = Path(screen_dir) if screen_dir else None
         self._bg_stop = threading.Event()
         if self._screen_dir:
@@ -506,6 +543,10 @@ class DockerService:
         with self._frame_lock:
             return float(self._screen_uptime.get(instance.container_name, 0.0))
 
+    def boot_hint(self, instance) -> str:
+        with self._frame_lock:
+            return self._boot_hint.get(instance.container_name, "")
+
     def last_frame(self, instance) -> bytes | None:
         return self._peek_frame(instance.container_name)
 
@@ -540,6 +581,7 @@ class DockerService:
             self._frames.pop(name, None)
             self._screen_state.pop(name, None)
             self._screen_uptime.pop(name, None)
+            self._boot_hint.pop(name, None)
         path = self._screen_path(name)
         if path is None:
             return
@@ -612,15 +654,38 @@ class DockerService:
             uptime = container_uptime_sec(container)
             with self._frame_lock:
                 self._screen_uptime[name] = uptime
-            probe = container.exec_run(guest_argv(["getprop", "sys.boot_completed"], 3), demux=False)
+            probe = container.exec_run(
+                guest_argv(
+                    [
+                        "sh",
+                        "-c",
+                        "getprop sys.boot_completed; getprop init.svc.zygote; getprop init.svc.surfaceflinger",
+                    ],
+                    4,
+                ),
+                demux=False,
+            )
             code, output = exec_output(probe)
             if code == 127:
-                probe = container.exec_run(["getprop", "sys.boot_completed"], demux=False)
+                probe = container.exec_run(guest_argv(["getprop", "sys.boot_completed"], 3), demux=False)
                 code, output = exec_output(probe)
-            booted = boot_completed(output)
-            if not booted and uptime < 12:
+            lines = [line.strip() for line in output.decode("utf-8", "replace").splitlines() if line.strip()]
+            boot_line = lines[0] if lines else ""
+            zygote = lines[1] if len(lines) > 1 else ""
+            surface = lines[2] if len(lines) > 2 else ""
+            booted = boot_line == "1"
+            if not booted:
+                if not zygote or zygote in {"stopped", ""}:
+                    hint = "Zygote no arranca. Suele ser Binder o el tope de procesos."
+                elif surface in {"stopped", ""}:
+                    hint = "Zygote vive, la pantalla aun no. Binder o GPU por software."
+                else:
+                    hint = "Android sigue en el inicio."
+                with self._frame_lock:
+                    self._boot_hint[name] = hint
                 self._remember_state(name, "booting")
-                return
+                if uptime < 25:
+                    return
             result = container.exec_run(guest_argv(["screencap", "-p"], SCREEN_JOIN_SEC), demux=False)
             code, output = exec_output(result)
             if code == 127:
@@ -1100,18 +1165,17 @@ class DockerService:
         kwargs = build_run_kwargs(instance)
         image = kwargs.pop("image")
         command = kwargs.pop("command")
-        try:
-            container = client.containers.run(image, command, **kwargs)
-        except APIError as exc:
-            if "memswap_limit" in kwargs and "swap" in str(exc).lower():
-                kwargs.pop("memswap_limit", None)
-                try:
-                    container = client.containers.run(image, command, **kwargs)
-                except APIError as retry_exc:
-                    logger.exception("Docker rechazó el entorno %s", instance.name)
-                    raise DockerOpError(clean_error(retry_exc)) from retry_exc
-            else:
-                logger.exception("Docker rechazó el entorno %s", instance.name)
-                raise DockerOpError(clean_error(exc)) from exc
-        self._apply_runtime_identity(client, instance)
-        return container
+        last_error = None
+        for drop in ((), ("memswap_limit",), ("cgroupns",), ("shm_size",), ("memswap_limit", "cgroupns", "shm_size")):
+            trial = dict(kwargs)
+            for key in drop:
+                trial.pop(key, None)
+            try:
+                container = client.containers.run(image, command, **trial)
+                self._apply_runtime_identity(client, instance)
+                return container
+            except APIError as exc:
+                last_error = exc
+                logger.warning("Docker rechazó %s (%s): %s", instance.name, ",".join(drop) or "completo", exc)
+        logger.exception("Docker rechazó el entorno %s", instance.name)
+        raise DockerOpError(clean_error(last_error or Exception("Docker rechazó el entorno.")))

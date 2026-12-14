@@ -254,6 +254,9 @@ def test_start_does_not_publish_ports(monkeypatch):
     assert kwargs["privileged"] is True
     assert "androidboot.redroid_gpu_mode=guest" in command
     assert all(not part.startswith("ro.") for part in command)
+    assert kwargs["pids_limit"] == 65535
+    assert kwargs.get("cgroupns") == "host"
+    assert "/dev/binderfs" not in kwargs["volumes"]
 
 
 def test_config_hash_stays_put_if_identity_or_binder_change(monkeypatch):
@@ -366,7 +369,7 @@ def test_screencap_returns_last_saved_frame_while_booting(tmp_path, monkeypatch)
         attrs = {"State": {"StartedAt": started}}
 
         def exec_run(self, cmd, demux=False):
-            if "getprop" in list(cmd):
+            if any("getprop" in str(part) for part in cmd):
                 return SimpleNamespace(exit_code=0, output=b"\n")
             raise AssertionError("no debe capturar si Android aún arranca")
 
@@ -396,7 +399,7 @@ def test_screencap_waits_for_boot_and_does_not_stack(monkeypatch):
 
         def exec_run(self, cmd, demux=False):
             calls.append(list(cmd))
-            if "getprop" in cmd:
+            if any("getprop" in str(part) for part in cmd):
                 return SimpleNamespace(exit_code=0, output=b"\n")
             release.wait(1)
             return SimpleNamespace(exit_code=0, output=b"\x89PNG\r\n\x1a\nxx")
@@ -426,8 +429,8 @@ def test_screencap_waits_for_boot_and_does_not_stack(monkeypatch):
     class Ready(Container):
         def exec_run(self, cmd, demux=False):
             calls.append(list(cmd))
-            if "getprop" in cmd:
-                return SimpleNamespace(exit_code=0, output=b"1\n")
+            if any("getprop" in str(part) for part in cmd):
+                return SimpleNamespace(exit_code=0, output=b"1\nrunning\nrunning\n")
             release.wait(1)
             return SimpleNamespace(exit_code=0, output=b"\x89PNG\r\n\x1a\nxx")
 

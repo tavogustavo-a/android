@@ -431,7 +431,7 @@
       };
     }
 
-    function showBoot(state, uptime) {
+    function showBoot(state, uptime, hint) {
       var seconds = parseInt(uptime || "0", 10) || 0;
       if (hasPicture()) {
         image.hidden = false;
@@ -439,21 +439,27 @@
         return;
       }
       image.hidden = true;
-      var cold = state === "booting" && seconds < 40;
-      root.classList.toggle("is-cold-boot", cold);
-      if (!cold) return;
-      var misses = (root._bootMisses || 0) + 1;
-      root._bootMisses = misses;
-      var pct = seconds > 0
-        ? Math.min(95, 8 + Math.round(seconds * 87 / 90))
-        : Math.min(85, 8 + Math.round(misses * 77 / 40));
+      var stalled = seconds >= 90;
+      var cold = state === "booting" && seconds > 0 && seconds < 90;
+      root.classList.toggle("is-cold-boot", cold || stalled || seconds === 0);
       var bootLabel = root.querySelector("[data-boot-label]");
       var bootFill = root.querySelector("[data-boot-fill]");
       var bootPct = root.querySelector("[data-boot-pct]");
-      var label = "Android está arrancando. La imagen sale cuando termina el inicio.";
+      var label;
+      var pct;
+      if (stalled) {
+        label = hint || "Android no termina de arrancar. Pulsa Reconstruir ahora. Si vuelve a pasar, Binder no está bien en el servidor.";
+        pct = 100;
+      } else if (cold) {
+        label = hint || "Android está arrancando. La imagen sale cuando termina el inicio.";
+        pct = Math.min(95, 8 + Math.round(seconds * 87 / 90));
+      } else {
+        label = "Conectando con el teléfono en segundo plano…";
+        pct = 8;
+      }
       if (bootLabel) bootLabel.textContent = label;
       if (bootFill) bootFill.style.width = pct + "%";
-      if (bootPct) bootPct.textContent = pct + "%";
+      if (bootPct) bootPct.textContent = stalled ? "—" : pct + "%";
     }
 
     function paint() {
@@ -467,14 +473,17 @@
         .then(function (response) {
           var state = response.headers.get("x-screen-state") || "";
           var uptime = response.headers.get("x-uptime-sec") || "0";
-          if (!response.ok) return { blob: null, state: state, uptime: uptime };
-          return response.blob().then(function (blob) { return { blob: blob, state: state, uptime: uptime }; });
+          var hint = response.headers.get("x-boot-hint") || "";
+          if (!response.ok) return { blob: null, state: state, uptime: uptime, hint: hint };
+          return response.blob().then(function (blob) {
+            return { blob: blob, state: state, uptime: uptime, hint: hint };
+          });
         })
         .then(function (payload) {
           if (!payload || root.getAttribute("data-running") !== "si") return;
           var blob = payload.blob;
           if (!blob || !blob.size) {
-            showBoot(payload.state || "", payload.uptime);
+            showBoot(payload.state || "", payload.uptime, payload.hint);
             return;
           }
           root._bootMisses = 0;

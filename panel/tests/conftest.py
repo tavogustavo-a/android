@@ -78,6 +78,9 @@ class FakeDocker:
     def screen_uptime(self, instance):
         return 0.0
 
+    def boot_hint(self, instance):
+        return ""
+
     def swipe(self, instance, x1, y1, x2, y2):
         return None
 
