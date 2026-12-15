@@ -84,6 +84,13 @@ class FakeDocker:
     def swipe(self, instance, x1, y1, x2, y2):
         return None
 
+    def tap(self, instance, x, y):
+        return None
+
+    def keyevent(self, instance, code):
+        self.keys = getattr(self, "keys", [])
+        self.keys.append(int(code))
+
     def archive_volume(self, instance, destination):
         from app.docker_manager import DockerOpError
 

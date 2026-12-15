@@ -69,8 +69,9 @@ sudo systemctl reload postgresql
 ``````````````````````````````````````````````````````````
 nano /home/android/android/.env
 ``````````````````````````````````````````````````````````
-## En el .env, además de SESSION_SECRET y ADMIN_PASSWORD:
-## DATABASE_URL=postgresql+psycopg://android_panel:CLAVE@host.docker.internal:5432/android_panel
+## En el .env vale DATABASE_URL o DATABASE_URI. Desde Docker no uses localhost
+## (eso es el contenedor). El Postgres del VPS se alcanza así:
+## DATABASE_URL=postgresql://gustavo1994:CLAVE@host.docker.internal:5432/imapdb
 ``````````````````````````````````````````````````````````
 
 ``````````````````````````````````````````````````````````

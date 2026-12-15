@@ -1023,6 +1023,17 @@ def test_power_actions_reply_json_without_blocking(client):
         db.close()
 
 
+def test_phone_key_route_sends_back(client):
+    token = login(client, "admin", "clave-de-prueba")
+    client.post("/instancias", data=instance_payload(token, name="tecla"), follow_redirects=False)
+    csrf = csrf_of(client.get("/instancias/1").text)
+    client.post("/instancias/1/iniciar", data={"csrf": csrf}, headers={"Accept": "application/json"})
+    csrf = csrf_of(client.get("/instancias/1").text)
+    sent = client.post("/instancias/1/tecla", data={"csrf": csrf, "code": "4"})
+    assert sent.status_code == 204
+    assert 4 in app.state.docker.keys
+
+
 def test_switch_image_rebuilds_to_android_15(client):
     token = login(client, "admin", "clave-de-prueba")
     client.post("/instancias", data=instance_payload(token, name="viejo"), follow_redirects=False)

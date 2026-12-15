@@ -2840,6 +2840,26 @@ def toque(
     return Response(status_code=204)
 
 
+@router.post("/instancias/{instance_id}/tecla")
+def tecla(
+    instance_id: int,
+    request: Request,
+    code: int = Form(0),
+    user: User = Depends(require_user),
+    db: Session = Depends(get_devices_db),
+    _: str = Depends(require_csrf),
+):
+    instance = get_allowed_instance(db, user, instance_id)
+    fn = getattr(request.app.state.docker, "keyevent", None)
+    if fn is None:
+        return Response(status_code=409)
+    try:
+        fn(instance, code)
+    except DockerOpError:
+        return Response(status_code=409)
+    return Response(status_code=204)
+
+
 @router.get("/api/metricas")
 def api_metrics(request: Request, user: User = Depends(require_user), db: Session = Depends(get_devices_db)):
     instances, _running = load_instances(db, {"ok": False, "runtime": {}}, user)

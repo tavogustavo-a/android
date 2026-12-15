@@ -21,6 +21,10 @@ def is_sqlite_url(database_url: str) -> bool:
     return (database_url or "").startswith("sqlite")
 
 
+def running_in_docker() -> bool:
+    return Path("/.dockerenv").is_file() or os.environ.get("DATA_DIR", "") == "/app/data"
+
+
 def normalize_database_url(database_url: str) -> str:
     url = (database_url or "").strip()
     if url.startswith("postgres://"):
@@ -28,6 +32,31 @@ def normalize_database_url(database_url: str) -> str:
     if url.startswith("postgresql://") and "+psycopg" not in url.split("://", 1)[0]:
         url = "postgresql+psycopg://" + url[len("postgresql://") :]
     return url
+
+
+def rewrite_db_host_for_docker(database_url: str, *, in_docker: bool | None = None) -> str:
+    """Desde el contenedor, localhost es el panel, no PostgreSQL del VPS."""
+    url = (database_url or "").strip()
+    if not url or is_sqlite_url(url):
+        return url
+    if in_docker is None:
+        in_docker = running_in_docker()
+    if not in_docker:
+        return url
+    from urllib.parse import quote, urlsplit, urlunsplit
+
+    parsed = urlsplit(url)
+    host = (parsed.hostname or "").lower()
+    if host not in {"localhost", "127.0.0.1", "::1"}:
+        return url
+    userinfo = ""
+    if parsed.username:
+        password = parsed.password or ""
+        userinfo = f"{quote(parsed.username, safe='')}:{quote(password, safe='')}@"
+    netloc = f"{userinfo}host.docker.internal"
+    if parsed.port:
+        netloc += f":{parsed.port}"
+    return urlunsplit((parsed.scheme, netloc, parsed.path, parsed.query, parsed.fragment))
 
 
 def load_dotenv(path: Path) -> None:
@@ -121,7 +150,10 @@ def load_settings() -> Settings:
 
     data_dir = Path(os.environ.get("DATA_DIR", str(PROJECT_DIR / "data"))).expanduser()
     data_dir.mkdir(parents=True, exist_ok=True)
-    database_url = normalize_database_url(os.environ.get("DATABASE_URL", "").strip())
+    database_url = normalize_database_url(
+        (os.environ.get("DATABASE_URL") or os.environ.get("DATABASE_URI") or "").strip()
+    )
+    database_url = rewrite_db_host_for_docker(database_url)
     if not database_url:
         database_url = f"sqlite:///{(data_dir / 'panel.db').as_posix()}"
 

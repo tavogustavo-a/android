@@ -16,33 +16,73 @@
 </button>
 {% endmacro %}
 {% if large %}
-<article class="device{% if not instance.is_running %} is-offline{% endif %}" data-name="{{ instance.name }}">
+<article class="device device-vmos{% if not instance.is_running %} is-offline{% endif %}" data-name="{{ instance.name }}" data-camera>
   <div class="device-meta">
     <a href="/instancias/{{ instance.id }}"><span class="dot {% if instance.is_running %}on{% else %}off{% endif %}"></span><span>{{ instance.name }}</span></a>
     <time>{% if instance.is_running %}encendido{% elif instance.is_booting %}iniciando{% else %}apagado{% endif %}</time>
     {{ gear_button(instance, user) }}
   </div>
-  <div class="phone phone-lg{% if instance.is_running or instance.is_booting %} is-cold-boot{% endif %}" data-camera data-live="{{ instance.id }}" data-running="{{ 'si' if instance.is_running or instance.is_booting else '' }}">
-    <span class="bezel">
-      <span class="screen">
-        <img class="live-screen" alt="" hidden>
-        <span class="boot-note">
-          <span class="power-spin" aria-hidden="true"></span>
-          <span data-boot-label>Iniciando…</span>
-          <span class="boot-bar" aria-hidden="true"><span data-boot-fill></span></span>
-          <span data-boot-pct></span>
+  <div class="vmos-shell">
+    <div class="phone phone-lg{% if instance.is_running or instance.is_booting %} is-cold-boot{% endif %}" data-live="{{ instance.id }}" data-running="{{ 'si' if instance.is_running or instance.is_booting else '' }}">
+      <button type="button" class="phone-ridge phone-vol-up" data-key="24" title="Subir volumen" aria-label="Subir volumen"></button>
+      <button type="button" class="phone-ridge phone-vol-down" data-key="25" title="Bajar volumen" aria-label="Bajar volumen"></button>
+      <button type="button" class="phone-ridge phone-power" data-key="26" title="Encendido" aria-label="Botón de encendido"></button>
+      <span class="phone-ear" aria-hidden="true"></span>
+      <span class="phone-lens" aria-hidden="true"></span>
+      <span class="bezel">
+        <span class="screen">
+          <img class="live-screen" alt="Pantalla de {{ instance.name }}" hidden>
+          <span class="boot-note">
+            <span class="power-spin" aria-hidden="true"></span>
+            <span data-boot-label>Iniciando…</span>
+            <span class="boot-bar" aria-hidden="true"><span data-boot-fill></span></span>
+            <span data-boot-pct></span>
+          </span>
+          <video class="camera-view" playsinline autoplay muted hidden></video>
+          <span class="phone-idle" aria-hidden="true">
+            <span class="phone-idle-clock" data-idle-clock>12:00</span>
+            <span class="phone-idle-date" data-idle-date></span>
+          </span>
         </span>
-        <video class="camera-view" playsinline autoplay muted hidden></video>
-        <span class="statusbar"><span>12:30</span><span class="signals"></span></span>
-        <span class="gsearch">Google</span>
-        <span class="dock" aria-hidden="true">
-          <i></i><i></i><i></i><i></i><i></i>
-        </span>
-        <button type="button" class="camera-btn" data-camera-start>Cámara</button>
       </span>
-    </span>
-    <p class="camera-note" data-camera-note></p>
+      <span class="phone-chin" aria-hidden="true"><span></span></span>
+    </div>
+    <nav class="vmos-keys" aria-label="Controles del teléfono">
+      <button type="button" data-key="4" title="Atrás">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 5.5 8 12l7.5 6.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span>Atrás</span>
+      </button>
+      <button type="button" data-key="3" title="Inicio">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
+        <span>Inicio</span>
+      </button>
+      <button type="button" data-key="187" title="Recientes">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="6.5" width="11" height="11" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
+        <span>Recientes</span>
+      </button>
+      <button type="button" data-key="24" title="Subir volumen">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10h3l4-4v12l-4-4H4zM16 9v6M19 7v10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span>Vol +</span>
+      </button>
+      <button type="button" data-key="25" title="Bajar volumen">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10h3l4-4v12l-4-4H4zM16 12h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span>Vol −</span>
+      </button>
+      <button type="button" data-shot title="Captura de pantalla">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="7" width="16" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="13" r="2.4" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
+        <span>Captura</span>
+      </button>
+      <button type="button" data-camera-start title="Cámara de este equipo">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l1.4-2h7.2L17 8h3v11H4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="13.2" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
+        <span>Cámara</span>
+      </button>
+      <button type="button" data-full title="Pantalla completa">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5H5v3M16 5h3v3M8 19H5v-3M16 19h3v-3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        <span>Ampliar</span>
+      </button>
+    </nav>
   </div>
+  <p class="camera-note" data-camera-note></p>
 </article>
 {% else %}
 {% set line_job = instance.power_job or "" %}

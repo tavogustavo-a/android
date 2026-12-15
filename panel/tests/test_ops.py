@@ -2,7 +2,7 @@ import sqlite3
 from pathlib import Path
 
 from app.backup import backup_filename, create_backup, prune_backups, run_sqlite_backup
-from app.config import Settings, normalize_database_url
+from app.config import Settings, normalize_database_url, rewrite_db_host_for_docker
 from app.host_stats import HOST_RAM_CAP, capacity_warnings, host_snapshot, parse_meminfo
 
 
@@ -85,6 +85,17 @@ def test_normalize_database_url_uses_psycopg():
     )
     assert normalize_database_url("postgresql://u:p@host/db").startswith("postgresql+psycopg://")
     assert normalize_database_url("postgresql+psycopg://u:p@host/db").startswith("postgresql+psycopg://")
+    docker = rewrite_db_host_for_docker(
+        "postgresql+psycopg://gustavo1994:clave@localhost:5432/imapdb",
+        in_docker=True,
+    )
+    assert "@host.docker.internal:5432/imapdb" in docker
+    assert "gustavo1994" in docker
+    same = rewrite_db_host_for_docker(
+        "postgresql+psycopg://gustavo1994:clave@localhost:5432/imapdb",
+        in_docker=False,
+    )
+    assert "@localhost:5432/imapdb" in same
 
 
 def test_create_backup_skips_postgres(tmp_path):

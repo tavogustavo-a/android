@@ -773,6 +773,58 @@
     if (root.getAttribute("data-running") === "si") startScreen();
   });
 
+  function csrfToken() {
+    var meta = document.querySelector('meta[name="csrf-token"]');
+    return meta ? meta.getAttribute("content") : "";
+  }
+
+  function paintIdleClock() {
+    var now = new Date();
+    document.querySelectorAll("[data-idle-clock]").forEach(function (node) {
+      node.textContent = now.toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit", hour12: false });
+    });
+    document.querySelectorAll("[data-idle-date]").forEach(function (node) {
+      var text = now.toLocaleDateString("es-CO", { weekday: "long", day: "numeric", month: "long" });
+      node.textContent = text.charAt(0).toUpperCase() + text.slice(1);
+    });
+  }
+  paintIdleClock();
+  window.setInterval(paintIdleClock, 30000);
+
+  document.addEventListener("click", function (event) {
+    var keyBtn = event.target.closest("[data-key]");
+    var shotBtn = event.target.closest("[data-shot]");
+    var fullBtn = event.target.closest("[data-full]");
+    if (!keyBtn && !shotBtn && !fullBtn) return;
+    var shell = (keyBtn || shotBtn || fullBtn).closest(".device-vmos") || document;
+    var live = shell.querySelector("[data-live]");
+    var id = live ? live.getAttribute("data-live") : "";
+    if (!id) return;
+    if (keyBtn) {
+      var body = new URLSearchParams();
+      body.set("csrf", csrfToken());
+      body.set("code", keyBtn.getAttribute("data-key") || "");
+      fetch("/instancias/" + id + "/tecla", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: body
+      });
+      return;
+    }
+    if (shotBtn) {
+      var frame = shell.querySelector(".live-screen");
+      var link = document.createElement("a");
+      link.href = (frame && frame.src) || ("/instancias/" + id + "/pantalla-guardada");
+      link.download = "pantalla-" + id + ".png";
+      link.click();
+      return;
+    }
+    if (fullBtn && live && live.requestFullscreen) {
+      if (document.fullscreenElement) document.exitFullscreen();
+      else live.requestFullscreen();
+    }
+  });
+
   document.querySelectorAll("[data-camera]").forEach(function (root) {
     var video = root.querySelector(".camera-view");
     var button = root.querySelector("[data-camera-start]");
@@ -826,7 +878,8 @@
       video.hidden = false;
       video.muted = true;
       try { await video.play(); } catch (error) { /* el gesto ya abrió el permiso */ }
-      button.textContent = facing === "user" ? "Cámara frontal" : "Cámara trasera";
+      var label = button.querySelector("span");
+      if (label) label.textContent = facing === "user" ? "Frontal" : "Trasera";
       showNote("Cámara y micrófono de este equipo activos. Pulsa otra vez para cambiar de cámara.");
     }
 

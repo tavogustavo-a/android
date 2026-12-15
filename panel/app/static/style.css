@@ -458,6 +458,26 @@ body:not(.nav-open) .nav-label {
   pointer-events: none;
 }
 .device:has(.phone-lg) .device-meta { top: 42px; left: 20px; right: 16px; font-size: 13px; }
+.device.device-vmos:has(.phone-lg) .device-meta {
+  position: relative;
+  top: auto;
+  left: auto;
+  right: auto;
+  z-index: 1;
+  margin: 0 0 12px;
+  color: var(--ink);
+  text-shadow: none;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+.device.device-vmos:has(.phone-lg) .device-meta a { color: var(--ink); padding-right: 8px; }
+.device.device-vmos:has(.phone-lg) .device-meta time { color: var(--muted); font-size: 12px; }
+.device.device-vmos:has(.phone-lg) .device-meta .gear {
+  position: static;
+  background: #1b2733;
+  border-color: #3a4a5c;
+  color: var(--ink);
+}
 .device-meta a, .device-meta time, .device-meta .gear { pointer-events: auto; }
 .device-meta a { grid-column: 1; grid-row: 1; padding-right: 34px; }
 .device-meta .gear {
@@ -658,6 +678,116 @@ body:not(.nav-open) .nav-label {
 .phone-lg .gsearch { font-size: 13px; border-radius: 16px; padding: 8px 12px; }
 .phone-lg .statusbar { font-size: 12px; }
 .phone-lg .dock i { width: 28px; height: 28px; border-radius: 8px; }
+.vmos-shell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+.device-vmos .phone-lg {
+  position: relative;
+  max-width: 280px;
+  width: 100%;
+  margin: 0;
+  padding: 10px 8px 8px;
+  background: linear-gradient(180deg, #2a2e35 0%, #14171c 42%, #0c0e12 100%);
+  border-radius: 34px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .18),
+    inset 0 -2px 6px rgba(0, 0, 0, .55),
+    0 18px 40px rgba(0, 0, 0, .45);
+}
+.device-vmos .phone-lg .bezel {
+  border-radius: 26px;
+  padding: 10px 8px 12px;
+  background: #050608;
+  box-shadow: none;
+}
+.device-vmos .phone-lg .screen {
+  border-radius: 18px;
+  aspect-ratio: 9 / 19.5;
+  background: #0b0f14;
+}
+.phone-ear {
+  display: block;
+  width: 72px;
+  height: 7px;
+  margin: 0 auto 6px;
+  border-radius: 99px;
+  background: #07080a;
+  box-shadow: inset 0 1px 2px rgba(255, 255, 255, .12);
+}
+.phone-lens {
+  position: absolute;
+  top: 14px;
+  left: 22px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #5a7a98, #0b1a28 62%, #000);
+  box-shadow: 0 0 0 2px #1a1d22;
+}
+.phone-ridge {
+  position: absolute;
+  width: 4px;
+  padding: 0;
+  border: 0;
+  background: #3a3f48;
+  box-shadow: inset 0 0 0 1px #111;
+  cursor: pointer;
+}
+.phone-vol-up { left: -3px; top: 86px; height: 36px; border-radius: 3px 0 0 3px; }
+.phone-vol-down { left: -3px; top: 128px; height: 36px; border-radius: 3px 0 0 3px; }
+.phone-power { right: -3px; top: 110px; height: 52px; border-radius: 0 3px 3px 0; }
+.phone-chin {
+  display: flex;
+  justify-content: center;
+  padding: 7px 0 2px;
+}
+.phone-chin span {
+  width: 92px;
+  height: 5px;
+  border-radius: 99px;
+  background: #2a2e35;
+}
+.phone-idle {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: grid;
+  place-content: start center;
+  padding: 72px 16px 16px;
+  color: #eef4fa;
+  background:
+    radial-gradient(120% 70% at 50% 0%, #1c3a58, transparent 58%),
+    linear-gradient(180deg, #152033, #0b1018 70%);
+  text-align: center;
+}
+.phone-idle-clock { font-size: 42px; font-weight: 650; letter-spacing: -.04em; line-height: 1; }
+.phone-idle-date { margin-top: 6px; font-size: 13px; color: #b7c6d6; }
+.vmos-keys {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: none;
+}
+.vmos-keys button {
+  width: 52px;
+  min-height: 44px;
+  border: 1px solid #314152;
+  border-radius: 12px;
+  background: #1b2530;
+  color: #d7e2ec;
+  display: grid;
+  place-items: center;
+  gap: 2px;
+  padding: 6px 4px 5px;
+  cursor: pointer;
+  font: inherit;
+}
+.vmos-keys button:hover { border-color: #8ec8ff; color: #fff; background: #223040; }
+.vmos-keys svg { width: 18px; height: 18px; display: block; }
+.vmos-keys span { font-size: 9px; letter-spacing: .02em; color: var(--muted); }
 .camera-view { position: absolute; inset: 0; z-index: 4; width: 100%; height: 100%; object-fit: cover; background: #000; }
 .live-screen { position: absolute; inset: 0; z-index: 3; width: 100%; height: 100%; object-fit: fill; cursor: pointer; background: #111; }
 .saved-screen {
@@ -708,9 +838,11 @@ body:not(.nav-open) .nav-label {
 .phone-lg[data-running="si"] .screen::after { display: none; }
 .phone-lg[data-running="si"] .statusbar,
 .phone-lg[data-running="si"] .gsearch,
-.phone-lg[data-running="si"] .dock { visibility: hidden; }
+.phone-lg[data-running="si"] .dock,
+.phone-lg[data-running="si"] .phone-idle { visibility: hidden; }
 .phone-lg[data-running="si"]:has(.live-screen[hidden]) .camera-btn { visibility: hidden; }
 .phone-lg.is-cold-boot:has(.live-screen[hidden]) .boot-note { display: grid; }
+.phone-lg.is-cold-boot:has(.live-screen[hidden]) .phone-idle { visibility: hidden; }
 .camera-btn {
   position: absolute;
   z-index: 3;
@@ -740,13 +872,14 @@ body:not(.nav-open) .nav-label {
 .board.view-lista.view-todo .todo-view { display: none; }
 .board.view-lista.view-todo .list-for-todo { display: block; }
 
-.detail-layout { display: grid; grid-template-columns: 300px 1fr; gap: 18px; align-items: start; }
+.detail-layout { display: grid; grid-template-columns: 360px 1fr; gap: 18px; align-items: start; }
 .stage {
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: 12px;
   padding: 16px;
 }
+.stage:has(.device-vmos) { background: #121820; }
 
 .card {
   background: var(--card);
@@ -1064,10 +1197,25 @@ legend { padding: 0 6px; color: var(--muted); }
 .logo { width: 28px; height: 28px; }
 .logo rect { fill: none; stroke: currentColor; stroke-width: 1.7; }
 
+.phone-lg:fullscreen {
+  max-width: min(420px, 92vw);
+  padding: 16px 12px 12px;
+  background: #111;
+}
+.phone-lg:fullscreen .vmos-keys { display: none; }
+
 @media (max-width: 900px) {
   .cards { grid-template-columns: 1fr 1fr; }
   .summary { gap: 22px; }
   .detail-layout { grid-template-columns: 1fr; }
+  .vmos-shell { flex-wrap: wrap; }
+  .vmos-keys {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: center;
+    width: 100%;
+  }
+  .vmos-keys button { width: 56px; }
 }
 @media (max-width: 800px) {
   html, body { width: 100%; max-width: 100%; overflow-x: hidden; }
