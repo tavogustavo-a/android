@@ -37,40 +37,28 @@ su - android
 git clone https://github.com/tavogustavo-a/android.git /home/android/android
 cd /home/android/android
 ``````````````````````````````````````````````````````````
-## 3. PostgreSQL propio de este panel
-## Lo crea el usuario postgres del sistema. No uses la base ni el rol de tupremiumm:
-## mismo servidor, otro rol, otra base. El Linux android y el rol SQL android_panel
-## son cosas distintas.
-``````````````````````````````````````````````````````````
-sudo -u postgres psql <<'SQL'
-CREATE ROLE android_panel LOGIN PASSWORD 'pon-una-clave-propia';
-CREATE DATABASE android_panel OWNER android_panel;
-REVOKE ALL ON DATABASE android_panel FROM PUBLIC;
-GRANT ALL ON DATABASE android_panel TO android_panel;
-\c android_panel
-GRANT ALL ON SCHEMA public TO android_panel;
-ALTER SCHEMA public OWNER TO android_panel;
-SQL
-``````````````````````````````````````````````````````````
-## Escucha para el contenedor del panel (Docker usa 172.16.0.0/12).
+## 3. PostgreSQL de este panel
+## Mismo servidor que tupremiumm, otro usuario SQL. Aquí se usa el rol gustavo1994
+## y la base imapdb. El panel crea el esquema android_panel dentro de imapdb:
+## no pisa las tablas del IMAP ni las de tupremiumm.
 ## No abras 5432 en el firewall a Internet; UFW solo deja SSH y Nginx.
 sudo sed -i "s/^#\\?listen_addresses.*/listen_addresses = '*'/" /etc/postgresql/*/main/postgresql.conf
-## Añade al final de pg_hba.conf, sin borrar las líneas de tupremiumm:
 PG_HBA=$(ls /etc/postgresql/*/main/pg_hba.conf | tail -n1)
-grep -q 'android_panel *127.0.0.1' "$PG_HBA" || echo 'host    android_panel    android_panel    127.0.0.1/32     scram-sha-256' | sudo tee -a "$PG_HBA"
-grep -q 'android_panel *172.16.0.0' "$PG_HBA" || echo 'host    android_panel    android_panel    172.16.0.0/12    scram-sha-256' | sudo tee -a "$PG_HBA"
+grep -q 'imapdb.*gustavo1994.*127.0.0.1' "$PG_HBA" || echo 'host    imapdb    gustavo1994    127.0.0.1/32     scram-sha-256' | sudo tee -a "$PG_HBA"
+grep -q 'imapdb.*gustavo1994.*172.16.0.0' "$PG_HBA" || echo 'host    imapdb    gustavo1994    172.16.0.0/12    scram-sha-256' | sudo tee -a "$PG_HBA"
 sudo systemctl reload postgresql
+sudo -u postgres psql -d imapdb -c "CREATE SCHEMA IF NOT EXISTS android_panel; GRANT ALL ON SCHEMA android_panel TO gustavo1994;"
 ``````````````````````````````````````````````````````````
 ## 3.1 Configurar .env
 ## Copia esto en el servidor. No lo subas a GitHub.
 ## La clave ADMIN_PASSWORD tiene que tener 10 caracteres o más.
-## DATABASE_URL usa el rol y la base de arriba. Si la clave tiene @ : / #, codifícala en la URL.
-## host.docker.internal es el propio VPS visto desde el contenedor del panel.
+## Vale DATABASE_URL o DATABASE_URI. En Docker localhost es el contenedor;
+## el panel lo cambia a host.docker.internal. Puedes dejar localhost.
 ``````````````````````````````````````````````````````````
 nano /home/android/android/.env
 ``````````````````````````````````````````````````````````
-## En el .env vale DATABASE_URL o DATABASE_URI. Desde Docker no uses localhost
-## (eso es el contenedor). El Postgres del VPS se alcanza así:
+## DATABASE_URI=postgresql://gustavo1994:CLAVE@localhost:5432/imapdb
+## o, explícito para Docker:
 ## DATABASE_URL=postgresql://gustavo1994:CLAVE@host.docker.internal:5432/imapdb
 ``````````````````````````````````````````````````````````
 
@@ -80,7 +68,7 @@ sudo chown android:www-data /home/android/android/.env
 ``````````````````````````````````````````````````````````
 ## 4. Carpetas de datos
 ## Las pantallas y copias de cada Android quedan en el volumen Docker panel-data.
-## Usuarios y dispositivos viven en PostgreSQL (android_panel), no en archivos .db.
+## Usuarios y dispositivos viven en PostgreSQL imapdb, esquema android_panel.
 mkdir -p /home/android/android
 sudo chown -R android:www-data /home/android/android
 ``````````````````````````````````````````````````````````
@@ -90,6 +78,7 @@ sudo chown -R android:www-data /home/android/android
 cd /home/android/android
 docker compose up -d --build
 docker compose ps
+docker compose logs --tail=80 panel
 curl -s http://127.0.0.1:8081/salud
 ``````````````````````````````````````````````````````````
 ## 6. Nginx del subdominio (no toca los otros sitios)
@@ -178,25 +167,28 @@ sudo systemctl start fail2ban
 sudo systemctl list-timers | grep certbot
 ``````````````````````````````````````````````````````````
 ## 16. Copia local, cada día a las 3:00
-## pg_dump solo de android_panel (no toca las otras bases del servidor).
+## pg_dump de imapdb (esquema android_panel). No toca las otras bases.
 ## El tar guarda pantallas del volumen Docker.
 sudo mkdir -p /home/android/respaldos
 sudo chown android:android /home/android/respaldos
-echo '127.0.0.1:5432:android_panel:android_panel:pon-una-clave-propia' | sudo tee /home/android/.pgpass >/dev/null
+echo '127.0.0.1:5432:imapdb:gustavo1994:CLAVE' | sudo tee /home/android/.pgpass >/dev/null
 sudo chown android:android /home/android/.pgpass
 sudo chmod 600 /home/android/.pgpass
-(crontab -u android -l 2>/dev/null | grep -v "android_panel"; echo '0 3 * * * pg_dump -h 127.0.0.1 -U android_panel -d android_panel -Fc -f /home/android/respaldos/android_panel_$(date +\%Y\%m\%d).dump && cd /home/android/android && docker run --rm -v android_panel-data:/data -v /home/android/respaldos:/out alpine tar czf /out/android_screens_$(date +\%Y\%m\%d).tar.gz -C /data .') | crontab -u android -
+(crontab -u android -l 2>/dev/null | grep -v "imapdb\|android_screens"; echo '0 3 * * * pg_dump -h 127.0.0.1 -U gustavo1994 -d imapdb -n android_panel -Fc -f /home/android/respaldos/android_panel_$(date +\%Y\%m\%d).dump && cd /home/android/android && docker run --rm -v android_panel-data:/data -v /home/android/respaldos:/out alpine tar czf /out/android_screens_$(date +\%Y\%m\%d).tar.gz -C /data .') | crontab -u android -
 crontab -u android -l
 ``````````````````````````````````````````````````````````
 ## 17. Entrar
 ## https://android.tupremiumm.com
-## Usuario: android
-## La clave es ADMIN_PASSWORD del .env. En producción tiene que tener 10 caracteres o más.
+## Usuario y clave: ADMIN_USERNAME y ADMIN_PASSWORD del .env.
 ## MultiPremium en el PC usa https://android.tupremiumm.com y la misma MULTIPREMIUM_TOKEN.
 ``````````````````````````````````````````````````````````
-## 18. Actualización el servidor
+## 18. Actualizar el servidor
 cd /home/android/android
 git pull origin main
 docker compose up -d --build
+docker compose ps
+docker compose logs --tail=80 panel
+curl -s http://127.0.0.1:8081/salud
 sudo nginx -t
-sudo systemctl restart nginx
+sudo systemctl reload nginx
+## Si ves 502, el panel no está en 8081. Mira el log de arriba.

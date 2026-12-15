@@ -211,6 +211,7 @@ def render(request: Request, name: str, user: User | None = None, *, status_code
         "nav": extra.pop("nav", ""),
         "platform": sys.platform,
         "dev_hint": "",
+        "db_warning": getattr(request.app.state, "db_warning", "") or "",
     }
     context.update(extra)
     return template_response(request, name, context, status_code=status_code)
@@ -2898,7 +2899,19 @@ def api_estado(
 
 
 def init_app_state(app: FastAPI, settings) -> None:
-    engine, session_factory = create_session_factory(settings.database_url)
+    app.state.db_warning = ""
+    try:
+        engine, session_factory = create_session_factory(settings.database_url)
+    except Exception as exc:
+        if is_sqlite_url(settings.database_url):
+            raise
+        logger.exception("PostgreSQL no abrió (%s). El panel usa SQLite local para no dejar 502.", exc)
+        fallback = f"sqlite:///{(settings.data_dir / 'panel.db').as_posix()}"
+        engine, session_factory = create_session_factory(fallback)
+        app.state.db_warning = (
+            "PostgreSQL no respondió. El panel arrancó con la base local. "
+            "Revisa DATABASE_URI, pg_hba (red Docker 172.16.0.0/12) y que el contenedor llegue a host.docker.internal:5432."
+        )
     app.state.settings = settings
     app.state.engine = engine
     app.state.SessionLocal = session_factory

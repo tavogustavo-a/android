@@ -8,7 +8,7 @@
   <title>{% block title %}Panel{% endblock %} · tupremium androids</title>
   <link rel="icon" href="/favicon.ico" sizes="32x32">
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
-  <link rel="stylesheet" href="/static/style.css?v=47">
+  <link rel="stylesheet" href="/static/style.css?v=48">
 </head>
 <body>
   <a class="skip" href="#contenido">Saltar al contenido</a>
@@ -55,6 +55,9 @@
       {% endif %}
       <main id="contenido">
         {% block notices %}
+        {% if db_warning %}
+        <p class="banner banner-error" role="alert">{{ db_warning }}</p>
+        {% endif %}
         {% if flash and flash.category != "ok" %}
         <p class="banner banner-{{ flash.category }}" role="status">{{ flash.message }}</p>
         {% endif %}
